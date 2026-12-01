@@ -47,10 +47,12 @@ round('M-B', 'background:color-mix(in srgb,var(--i5-blue,#2563EB) 10%,transparen
 console.log('[L-B1-neg] M-C primary 改回旧形态')
 // ★锚串必须跟随**当前**文件（曾因把 border 改成 border-color 而命中 0 ⇒ 变异空转、假绿）
 round('M-C', 'background:var(--i5-blue,#2563EB);color:var(--i5-surface,#FFFFFF);border-color:transparent;', 'background:var(--dsw-alias-brand-primary,#4f7cff);color:var(--i5-on-accent,var(--dsw-alias-fg-on-accent,#fff));border-color:transparent;')
+// ★2026-12-01：M-D/M-E 的锚串已随源更新（接续卡改顶右锚后，避让规则新增 top:auto 与 max-height）。
+//   若不跟改：锚点命中 0 ⇒ 变异空转 ⇒ 本套件靠 exit 码反而报红，但报的是「测不到」而非「防护失效」（两种处置相反）。
 console.log('[L-B1-neg] M-D 删掉避让规则 ⇒ E 必红')
-round('M-D', 'body:has([data-native-dialog-overlay=welcomeBack]) [data-native-continuation]{bottom:calc(28px + 224px * var(--dam-scale,1));}', '')
+round('M-D', 'body:has([data-native-dialog-overlay=welcomeBack]) [data-native-continuation]{top:auto;bottom:calc(28px + 224px * var(--dam-scale,1));max-height:calc(100dvh - 320px);}', '')
 console.log('[L-B1-neg] M-E 把避让位改回基线 16px（等于没抬）⇒ E-4/E-5 必红')
-round('M-E', 'body:has([data-native-dialog-overlay=welcomeBack]) [data-native-continuation]{bottom:calc(28px + 224px * var(--dam-scale,1));}', 'body:has([data-native-dialog-overlay=welcomeBack]) [data-native-continuation]{bottom:16px;}')
+round('M-E', 'body:has([data-native-dialog-overlay=welcomeBack]) [data-native-continuation]{top:auto;bottom:calc(28px + 224px * var(--dam-scale,1));max-height:calc(100dvh - 320px);}', 'body:has([data-native-dialog-overlay=welcomeBack]) [data-native-continuation]{bottom:16px;}')
 console.log('[L-B1-neg] M-F 把避让方向改成「欢迎卡在上」（倒挂：欢迎卡 bottom 抬高、接续卡不动）⇒ E 必红')
 round('M-F', 'body:has([data-native-continuation]) aside.i5-native-notice[data-native-dialog=welcomeBack]{max-height:calc(224px * var(--dam-scale,1));overflow:auto;}', 'body:has([data-native-continuation]) aside.i5-native-notice[data-native-dialog=welcomeBack]{bottom:calc(28px + 224px * var(--dam-scale,1));overflow:auto;}')
 console.log('')
