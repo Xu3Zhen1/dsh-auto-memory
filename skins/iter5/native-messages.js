@@ -1,5 +1,101 @@
+    // ★2026-12-02（用户要求）：「欢迎回来」等 notice 浮层要能被鼠标拖动，并记住最后位置。
+    //   为什么需要：notice 默认 fixed 在右下角，会压住输入区/按钮；用户希望能挪开，且下次打开还在原处。
+    //   实现纪律：① 只有非交互区域能起拖（按钮/链接/输入框照常点击）；
+    //             ② 位置按 kind 分别存 localStorage（welcomeBack 与其他 notice 互不干扰）；
+    //             ③ 全程夹在视口内（拖不出屏幕；窗口缩小后也会被夹回）；
+    //             ④ **不使用 hooks** —— 该组件会被渲染类判据在无 React 的沙箱里直接 eval（lb1-welcomeback-render），
+    //                用 useRef/useState 会 ReferenceError；故改为 ref 回调 + 直接改 el.style 的命令式实现；
+    //             ⑤ 只用内联样式，不新增 CSS 自定义属性/裸色值（避开 L-B1 与 R15 守卫的扫描面）。
+    var NOTICE_GEOM_PREFIX = 'dsh-auto-memory.notice.geom.'
+    function noticeGeomKeyPre(kind) { return NOTICE_GEOM_PREFIX + String(kind || 'notice') }
+    function noticeClampPre(x, y, w, h) {
+      var vw = window.innerWidth || 1200
+      var vh = window.innerHeight || 800
+      var maxX = Math.max(0, vw - w)
+      var maxY = Math.max(0, vh - h)
+      var lx = Math.max(0, Math.min(x, maxX))
+      var ly = Math.max(0, Math.min(y, maxY))
+      return { left: Math.round(lx), top: Math.round(ly) }
+    }
+    function noticeReadGeomPre(kind) {
+      try {
+        var raw = localStorage.getItem(noticeGeomKeyPre(kind))
+        if (!raw) return null
+        var g = JSON.parse(raw)
+        if (!g || typeof g.left !== 'number' || typeof g.top !== 'number') return null
+        return { left: g.left, top: g.top }
+      } catch (eNoticeGeo) { return null }
+    }
+    function noticeApplyGeomPre(el, kind) {
+      if (!el) return null
+      var saved = noticeReadGeomPre(kind)
+      if (!saved) return null
+      var fixed = noticeClampPre(saved.left, saved.top, el.offsetWidth || 0, el.offsetHeight || 0)
+      el.style.left = fixed.left + 'px'
+      el.style.top = fixed.top + 'px'
+      el.style.right = 'auto'
+      el.style.bottom = 'auto'
+      el.style.cursor = 'grab'
+      return fixed
+    }
     function Iter5Notice(props) {
-      return h('aside', { className: 'i5-native-notice', 'data-native-dialog': props.kind, 'data-urgent': props.urgent ? 'true' : undefined, role: props.urgent ? 'alert' : 'region', 'aria-label': props.title },
+      function onNoticeRef(el) {
+        if (!el) return
+        noticeApplyGeomPre(el, props.kind)
+        // 窗口缩小后把卡片夹回视口内；元素已卸载时自摘监听（无需 hooks 生命周期）
+        var onResize = function () {
+          if (!el.isConnected) { window.removeEventListener('resize', onResize); return }
+          var saved = noticeReadGeomPre(props.kind)
+          if (!saved) return
+          var fixed = noticeClampPre(saved.left, saved.top, el.offsetWidth || 0, el.offsetHeight || 0)
+          el.style.left = fixed.left + 'px'
+          el.style.top = fixed.top + 'px'
+          try { localStorage.setItem(noticeGeomKeyPre(props.kind), JSON.stringify(fixed)) } catch (eNoticeResize) {}
+        }
+        window.addEventListener('resize', onResize)
+      }
+      function noticeDragStart(e) {
+        if (e.button !== 0) return
+        if (e.target && e.target.closest && e.target.closest('button, a, input, textarea, select, [role="button"]')) return
+        var el = e.currentTarget
+        if (!el) return
+        e.preventDefault()
+        var rect = el.getBoundingClientRect()
+        var baseLeft = rect.left
+        var baseTop = rect.top
+        var cardW = rect.width
+        var cardH = rect.height
+        var startX = e.clientX
+        var startY = e.clientY
+        var moved = false
+        var latest = { left: Math.round(baseLeft), top: Math.round(baseTop) }
+        el.style.left = latest.left + 'px'
+        el.style.top = latest.top + 'px'
+        el.style.right = 'auto'
+        el.style.bottom = 'auto'
+        function onDragMove(ev) {
+          var dx = ev.clientX - startX
+          var dy = ev.clientY - startY
+          if (!moved && Math.abs(dx) < 2 && Math.abs(dy) < 2) return
+          moved = true
+          el.setAttribute('data-notice-dragging', 'true')
+          el.style.cursor = 'grabbing'
+          latest = noticeClampPre(baseLeft + dx, baseTop + dy, cardW, cardH)
+          el.style.left = latest.left + 'px'
+          el.style.top = latest.top + 'px'
+        }
+        function onDragUp() {
+          window.removeEventListener('pointermove', onDragMove)
+          window.removeEventListener('pointerup', onDragUp)
+          el.removeAttribute('data-notice-dragging')
+          el.style.cursor = 'grab'
+          if (!moved) return
+          try { localStorage.setItem(noticeGeomKeyPre(props.kind), JSON.stringify(latest)) } catch (eNoticeSave) {}
+        }
+        window.addEventListener('pointermove', onDragMove)
+        window.addEventListener('pointerup', onDragUp)
+      }
+      return h('aside', { ref: onNoticeRef, onPointerDown: noticeDragStart, title: L('可拖动；位置会被记住', 'Drag to move; the position is remembered'), className: 'i5-native-notice', 'data-native-dialog': props.kind, 'data-urgent': props.urgent ? 'true' : undefined, role: props.urgent ? 'alert' : 'region', 'aria-label': props.title },
         h('header', null, props.urgent ? h('i', { className: 'i5-notice-led', 'data-lit': 'true', 'aria-hidden': 'true' }) : h(Iter5Icon, { name: props.kind === 'welcomeBack' ? 'timeline' : 'note' }), h('h2', null, props.title)),
         h('p', { className: 'i5-notice-copy' }, props.message),
         h('footer', null, props.actions))
