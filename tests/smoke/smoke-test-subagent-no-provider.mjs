@@ -1,0 +1,116 @@
+/**
+ * ★2026-12-05 「智能体团队协作关闭 ⇒ 插件子代理全线静默降级」修复判据
+ *
+ * 缺陷：DSH 输入框上方「启用智能体团队协作」默认关闭 ⇒ 宿主 subagents.list() 返回空数组
+ *   （live probe 2026-12-04T16:26:30Z：providersRaw=[]、api.start=absent、api.startContinuable=absent）
+ *   ⇒ 旧实现 provider 仍默认 spawn ⇒ startActivation({provider:'spawn'}) 在空 provider 表里取 .id
+ *   ⇒ TypeError「Cannot read properties of undefined (reading 'id')」⇒ 被 catch 成一行日志，
+ *   greet/summarize/ws-map/smart-kw/smart-ans/consolidate/consolidate-logs/distill/fold 九个任务静默空结果。
+ *
+ * 修法两段都要锁：① 能力解析抽成纯函数 lib/subagent-capability.js；② index.js 不可派发即早退并记可读原因。
+ */
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import path from 'node:path'
+import { spawnSync } from 'node:child_process'
+import { pathToFileURL } from 'node:url'
+
+const ROOT = path.resolve(import.meta.dirname, '..', '..')
+let pass = 0, fail = 0
+const ok = (c, m, extra) => { if (c) { pass++; console.log('  ok   - ' + m) } else { fail++; console.error('  FAIL - ' + m + (extra === undefined ? '' : '  ' + extra)) } }
+const eq = (a, b, m) => ok(JSON.stringify(a) === JSON.stringify(b), m + (JSON.stringify(a) === JSON.stringify(b) ? '' : ' got=' + JSON.stringify(a) + ' want=' + JSON.stringify(b)))
+
+const MOD = path.join(ROOT, 'lib', 'subagent-capability.js')
+const cap = await import(pathToFileURL(MOD).href)
+const IX = fs.readFileSync(path.join(ROOT, 'lib', 'index.js'), 'utf8')
+const EMPTY = "''"
+
+console.log('[A] 空清单 + 现代 API ⇒ 不可派发（本机团队协作关闭的真实形态）')
+{
+  const r = cap.resolveSubagentDispatchPre({ registered: [], hasList: true, hasStartActivation: true, hasLegacyStart: false })
+  ok(r.canDispatch === false, '★A canDispatch=false（实得 ' + r.canDispatch + '）')
+  eq(r.reason, 'no-provider', '★A reason=no-provider')
+  ok(r.providerName === '', 'A 不给 providerName（不再默认 spawn 去撞表）')
+}
+
+console.log('')
+console.log('[B/C] 清单非空 ⇒ 选择逻辑守恒')
+{
+  const b = cap.resolveSubagentDispatchPre({ registered: ['spawn', 'codex'], hasList: true, hasStartActivation: true })
+  ok(b.canDispatch === true && b.providerName === 'spawn', 'B 含 spawn ⇒ 用 spawn（实得 ' + JSON.stringify(b) + '）')
+  const c = cap.resolveSubagentDispatchPre({ registered: ['codex', 'claude'], hasList: true, hasStartActivation: true })
+  ok(c.canDispatch === true && c.providerName === 'codex', 'C 不含 spawn ⇒ 取清单首个（实得 ' + c.providerName + '）')
+}
+
+console.log('')
+console.log('[D] 现代 API 但无 list() ⇒ fail-closed')
+{
+  const r = cap.resolveSubagentDispatchPre({ registered: undefined, hasList: false, hasStartActivation: true })
+  ok(r.canDispatch === false && r.reason === 'no-provider-list', '★D hasList=false ⇒ false / no-provider-list（实得 ' + JSON.stringify(r) + '）')
+}
+
+console.log('')
+console.log('[E/F] 旧接口兼容 与 无接口边界')
+{
+  const e = cap.resolveSubagentDispatchPre({ registered: [], hasList: false, hasStartActivation: false, hasLegacyStart: true })
+  ok(e.canDispatch === true && e.reason === 'legacy-start' && e.providerName === 'spawn', 'E 只有 start() ⇒ 可派发 / legacy-start（实得 ' + JSON.stringify(e) + '）')
+  const f = cap.resolveSubagentDispatchPre({ registered: [], hasList: false, hasStartActivation: false, hasLegacyStart: false })
+  ok(f.canDispatch === false && f.reason === 'no-dispatch-api', 'F 两代皆无 ⇒ false / no-dispatch-api')
+}
+
+console.log('')
+console.log('[G] 接线锁：guard 必须在 startActivation 之前，且早退 + 释放 inflight + 可读原因')
+{
+  const iCap = IX.indexOf('const _saCap = resolveSubagentDispatchPre(')
+  const iGuard = IX.indexOf('if (!_saCap.canDispatch) {')
+  const iStart = IX.indexOf('run = await callSubagentStartPre(subagents, providerName, {')
+  ok(iCap > 0, 'G index.js 调用了 resolveSubagentDispatchPre（i=' + iCap + '）')
+  ok(iGuard > iCap, '★G guard 在能力解析之后（i=' + iGuard + '）')
+  ok(iStart > iGuard, '★★G startActivation 调用在 guard 之后（start=' + iStart + ' > guard=' + iGuard + '）')
+  const guardBody = IX.slice(iGuard, iStart)
+  ok(guardBody.includes('return ' + EMPTY), '★G guard 体内 return 空串（不进入派发）')
+  ok(guardBody.includes('_wbReleaseInflight()'), '★G 早退前释放 inflight 占位（否则并发闸门漏泄）')
+  ok(guardBody.includes('SUBAGENT_REASON_TEXT[_saCap.reason]'), '★G 记录可读原因（把「不可见」变成「可读」）')
+  ok(IX.includes('rep.canDispatch = _capProbe.canDispatch'), 'G subagent-probe 暴露 canDispatch（接口可见）')
+}
+
+console.log('')
+console.log('[H] 变异负控')
+{
+  const loadMutant = async (file, pairs, label) => {
+    let src = fs.readFileSync(file, 'utf8')
+    const orig = src
+    for (const [from, to] of pairs) {
+      const n = src.split(from).length - 1
+      assert.equal(n, 1, 'mutation anchor must hit exactly once: ' + JSON.stringify(String(from).slice(0, 60)) + ' hits=' + n)
+      src = src.replace(from, to)
+    }
+    assert.notEqual(src, orig, 'mutation must change the source')
+    const f = path.join(ROOT, 'lib', '.__mut_' + label + '_' + path.basename(file))
+    fs.writeFileSync(f, src, 'utf8')
+    const chk = spawnSync(process.execPath, ['--check', f], { encoding: 'utf8' })
+    assert.equal(chk.status, 0, 'mutant must be syntactically valid: ' + (chk.stderr || '').slice(0, 300))
+    try { return { mod: await import(pathToFileURL(f).href + '?v=' + Date.now()), src } } finally { try { fs.unlinkSync(f) } catch (_) {} }
+  }
+
+  // H1：空清单分支改成「可派发」⇒ A 判据必红
+  const H1 = [
+    '    if (registered.length === 0) return { canDispatch: false, providerName: ' + EMPTY + ', reason: SUBAGENT_DISPATCH_REASONS.NO_PROVIDER, registered }',
+    "    if (registered.length === 0) return { canDispatch: true, providerName: 'spawn', reason: SUBAGENT_DISPATCH_REASONS.OK, registered }",
+  ]
+  const h1 = await loadMutant(MOD, [H1], 'cap')
+  const r1 = h1.mod.resolveSubagentDispatchPre({ registered: [], hasList: true, hasStartActivation: true })
+  ok(r1.canDispatch === true, '★H1 变异体：空清单也报可派发 ⇒ A 段判据必然不成立（有鉴别力；实得 ' + JSON.stringify(r1.canDispatch) + '）')
+
+  // H2：接线 guard 短路 ⇒ G 判据必红（早退形同不存在）
+  const H2 = ['if (!_saCap.canDispatch) {', 'if (false && !_saCap.canDispatch) {']
+  ok(IX.split(H2[0]).length - 1 === 1, 'H2 接线锚点存在且唯一')
+  const h2 = await loadMutant(path.join(ROOT, 'lib', 'index.js'), [H2], 'ix')
+  const iGuardM = h2.src.indexOf('if (false && !_saCap.canDispatch) {')
+  const tail = iGuardM >= 0 ? h2.src.slice(iGuardM, iGuardM + 400) : ''
+  ok(iGuardM > 0 && !tail.includes('return ' + EMPTY), '★H2 变异体：guard 被短路 ⇒ 早退失效（G 段判据此时必然不成立）')
+}
+
+console.log('')
+console.log('[subagent-no-provider] PASS ' + pass + ' / FAIL ' + fail)
+process.exit(fail ? 1 : 0)

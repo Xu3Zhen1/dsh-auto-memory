@@ -293,3 +293,93 @@
 | 不会忘 | 证伪与归档 | 定期整合/过期标记/完成归档 | 已有（archive + 24k 折叠） |
 
 **一句话**：分域解决"存得对"，双层解决"信得过"，冷热解决"取得准"，条件与校验解决"用得稳"，联想解决"想得到"，证伪归档解决"不僵化"。
+
+---
+
+## 9. 上游 3.4.7 核查（2026-12-04 夜，用户提示「上游修了挺多 bug，目前是 3.4.7」）
+
+**结论：我们移植的 4 个文件未落后；3.4.7 的其余修复与本切片无关；其中一条「看起来该抄」的修复经本机实测后判定不抄（已回退）。**
+
+### 9.1 版本事实
+
+| 项 | 值 |
+|---|---|
+| 上游远端 | `origin/main` = `8c00f4bc`（仅 CI 通告提交） |
+| 发布 tag | **`v3.4.7` = `8b5f5b40`**（2026-12-03；release commit `c3d86dff`） |
+| 我们移植基线 | `b93f3989`（`v3.4.6`，2026-11-26） |
+
+### 9.2 移植的 4 个文件：**零差异**
+
+`git diff b93f3989 v3.4.7 -- lib/event-store.js lib/event-write.js lib/event-recall.js lib/ledger-doc/protocol.js` ⇒ **无输出**。
+旁证：逐个文件查 `commits?path=`，四者在 2026-11-25 之后**均无提交**。⇒ 数据层移植版可直接继续，不需重跑搬运。
+
+### 9.3 3.4.7 实际改了什么（`git diff --stat b93f3989 v3.4.7 -- lib/`）
+
+| 文件 | 变更 | 备注 |
+|---|---|---|
+| `lib/client.js` | +331/− | 含我们 PR #591（弹窗）+ #592（goal/plan carry） |
+| `lib/dsh-session-state.js` | +118 | 同上（#592） |
+| `lib/index.js` | 2353 行改动 | 含 #475 tier0 可观测 + #592 + procedure 修 |
+| `lib/subagent-gc.js` | +251/−91 | continuable 判据重写（见 9.4） |
+| `lib/python-setup.js` | +381 | 与本切片无关 |
+| `lib/water-window.js` | +307 | 与本切片无关 |
+| 其余 8 个文件 | 小改 | render-rules / unit-delivery / official-compaction / procedure-store / python-runtime / recall-fusion / upgrade-job-state / activation-inbox |
+| **合计** | **+2,640 / −1,490**（14 文件） | |
+
+其中**我们自己的两个 PR 已合入上游主干**（`84fb98a9` #591、`8d67f52c` #592）。⇒ 今后移植 client/index 相关块时须与上游合并版比对，避免同一功能在两侧各留一份。
+
+### 9.4 关键判定：`continuable` 修复 **本机实测收益为 0，抄了反而打红判据 ⇒ 不抄（已回退）**
+
+上游 `231c74d2` 的理由：DSH 会话格式 v4 起宿主对**所有**子代理会话都写 `descriptor.mode='continuable'`，旧判据「continuable ⇒ 跳过」让 `scanPluginSubagentSessions` 恒 0 命中、回收链空转（上游同机实测 922/922 全 continuable）。
+
+**本机实测（可复跑）**：`scanPluginSubagentSessions({ sessionsRoot: ~/.dsh/sessions, keepMs: 0 })`
+
+| 判据版本 | scanned | subagents | candidates | reasons 分布 |
+|---|---|---|---|---|
+| 旧（现状） | 298 | 102 | 0 | `not-subagent: 196` / **`foreign-label: 102`** |
+| 新（吸收 3.4.7） | 298 | 102 | 0 | 同上，**逐项相同** |
+
+⇒ 本机 102 个 subagent 会话**全部止步于 `foreign-label`**，`mode` 判据根本没被走到。吸收该修复：**收益 0**；代价是把既有套件 `smoke-test-subagent-gc` 的 G8/G9/G10（断言「continuable 会话原样保留」）打成 **31/0 → 25/6**。故**回退**，保持 31/0。
+
+**⇒ 可复用判据**：「上游修了某 bug」≠「我们该抄」。固定三步：
+① 该文件我们是否落后：`git diff 基线..最新 -- 文件`；
+② 该 bug 的触发条件在本机是否成立：跑**真实扫描看 `reasons` 分布**，不是读代码注释；
+③ 抄了以后既有判据变红还是变绿：先 stash 跑基线，再改后跑。**收益 0 且判据变红 ⇒ 不抄，把实测写进文档**（负结果本身就是资产）。
+
+### 9.5 ★更正（2026-12-05 凌晨）：上一版「`foreign-label` 是真问题」的判断**作废**
+
+上一版把「扫描结果 102 个 `foreign-label`」读成了「本插件 label 前缀没被认出来」。**错了**：那 102 个是**别人**派的子代理（其它插件的任务子代理），跳过它们是**正确行为**，不是缺陷。用两个方向的实测改正：
+
+**① 自家归档样本（`~/.dsh/subagent-gc-backup`，117 个）** —— label 与 mode 全量清点：
+
+| label | 个数 |
+|---|---|
+| `auto-memory-long-consolidate-g01` | 70 |
+| `auto-memory-short-greet-g01` | 18 |
+| `auto-memory-long-consolidate-logs-g01` | 9 |
+| `auto-memory-short-summarize-g01` | 9 |
+| `auto-memory-short-ws-map-g01` | 7 |
+| `auto-memory-long-fold-g01` | 4 |
+
+⇒ **117/117 全部带正确前缀**，`mode` **117/117 = `one-shot`**。即：label 约定成立、判据命中、回收链一直在正常工作（样本被回收进 backup 本身就是证据）。
+
+**② 时间边界（决定性）** —— `createdAt` 与 mode 的交叉核对：
+
+| 样本 | 创建区间 | mode 分布 |
+|---|---|---|
+| 自家 117 个 | 2026-10-08 ~ 2026-10-17 | **one-shot 117** |
+| 他人 live 79 个 continuable | 2026-09-20 ~ 2026-11-30 | continuable 79 |
+| 他人 live 2 个 one-shot | 2026-09-28（两个） | one-shot 2 |
+
+⇒ **同一时间段（10-08~10-17）里，别人派的是 `continuable`，我们派的是 `one-shot`。** 所以 `mode` **不是宿主的全局默认开关**（否则不会同周分叉），而是**由派发路径决定**：上游那批 `continuable` 是他们自己那条派发方式的产物。
+
+⇒ 上游 `231c74d2` 修复针对的是**他们自己路径**的事实，不是普遍规律。本仓判据 `mode === 'one-shot'` 在本机**是对的**，继续保留（§9.4 已回退）。
+
+**③ 那要不要防「以后变了」？—— 不用改代码：灯已经在了。**
+
+`scanPluginSubagentSessions` 的 `reasons` 是**逐条 verdict 计数**，`continuable` 本来就是可命名的 reason。⇒ 只要把 label 前缀的会话派成 continuable，下一次扫描必然出现 `reasons.continuable > 0`。**这就是那条会亮的灯**：
+
+- 现状（2026-12-05 实测）：`reasons = { not-subagent: 196, foreign-label: 102 }` ⇒ 自家 continuable 会话 **0 个**；
+- 触发条件：出现 `reasons.continuable > 0` ⇒ 派发路径已变 ⇒ **重新评估本条判据**（届时再谈是否接受 continuable）。
+
+**→ 判决：改代码 0 行。** 要做的是把「看 `reasons.continuable`」写进判据，而不是提前放宽删除类判据（删除类判据的假阳成本远高于漏判）。
