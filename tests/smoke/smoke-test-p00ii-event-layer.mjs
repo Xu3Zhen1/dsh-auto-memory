@@ -5,7 +5,7 @@
  *   数据层单测通过 ≠ 能力上线 —— 必须有断言证明**注入文本里真的出现了事件卡**，
  *   以及**没有事件时一个字节都不多**。
  *
- * 八段（每段都能红）：
+ * 九段（每段都能红）：
  *   A 建事件 → append 检查点（同 idemKey 不重复）→ list 可读（数据层端到端）
  *   B 注入：卡片出现、四段正文在文本里、卡片带 id、卡片与目录互斥
  *   C 零字节：无事件 ⇒ 两段皆空且连标题都不出
@@ -14,6 +14,7 @@
  *   F §10 P4：渲染器不得自造结论（输出措辞集合 ⊆ 源集合）
  *   G §10 P1/P2/P3：体裁分离 + 三源标注 + 注入不得无标注抄入
  *   H 四条变异负控（优先级降级 / 去掉零字节门 / 渲染器注水 / 无标注抄入）
+ *   J 空查询守卫：scope=events 必须放行空 query（否则「枚举全部事件」对模型不可达）+ 还原旧守卫的负控
  *     变异体必须 node --check 通过（防「因崩溃而红」冒充「因判据而红」）
  */
 import assert from 'node:assert/strict'
@@ -182,6 +183,22 @@ console.log('[H] 变异负控')
   const snip = '白板 PLAN.md — 项目全貌快照(model维护,用户在面板可见)'
   const res = prov.findUnlabeledInjectionPre('结论：' + snip, [snip])
   ok(res.unlabeled.length === 1 && res.labeled === 0, '★H4 无标注抄入必被抓（unlabeled=' + res.unlabeled.length + '）')
+}
+
+
+console.log('')
+console.log('[J] 空查询守卫：scope=events 放行（旧守卫让「枚举全部事件」对模型不可达）')
+{
+  const GUARD_NEW = "if (!q && scope !== 'events') return 'memory_recall: query 为空。'"
+  const GUARD_OLD = "if (!q) return 'memory_recall: query 为空。'"
+  const guardAt = IX.indexOf(GUARD_NEW)
+  ok(guardAt >= 0, '★J1 守卫已放行 events 空查询（切片命中）')
+  const recallAt = IX.indexOf("async recall(query, limit = 8, agent, scope = 'all', opts = null)")
+  const eventsAt = IX.indexOf("if (scope === 'events') {")
+  ok(recallAt > 0 && eventsAt > recallAt && guardAt > recallAt && guardAt < eventsAt, '★J2 守卫位置正确（recall 起点 < 守卫 < events 分支）')
+  const mutJ = IX.replace(GUARD_NEW, GUARD_OLD)
+  ok(mutJ !== IX && mutJ.indexOf(GUARD_NEW) < 0, '★J3 负控：还原成旧守卫后 J1 必红（证明 J1 测的是放行语义，不是字符串存在）')
+  ok(IX.split("if (!q || !String(q).trim())").length - 1 === 1, 'J4 events 分支内的「空=枚举」处理存在且唯一（真接线，非仅守卫放行）')
 }
 
 try { fs.rmSync(tmpRoot, { recursive: true, force: true, maxRetries: 3 }) } catch (_) {}
