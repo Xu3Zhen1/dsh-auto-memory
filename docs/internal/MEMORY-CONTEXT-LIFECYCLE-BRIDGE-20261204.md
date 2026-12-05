@@ -205,3 +205,66 @@ interface CompactionHandle {
 ### 8.5 迁移的判据（若做）
 
 ① 迁移只产出**事件**，**不产出事实**（事实必须由后续提炼产生，否则就是"把流水批量升格为教条"）；② 重跑幂等（同名事件不重复建；用既有事件名做去重键）；③ **原文件只读、不删不改**；④ 新 PLAN 锚点全数保留（保护门可验）；⑤ 迁移期写入走 pending 队列且能 replay 成功；⑥ 失败可回滚到 archive 里的旧白板。
+
+---
+
+> §9 预留给「上游 3.4.6 → 3.4.7 差异审计」。正文落在 `MEMORY-STORAGE-RETRIEVAL-DESIGN-20261204.md` §9 / §9.5，本文件不重复，故编号跳过（不是内容丢失）。
+
+## 10. 摘要产物的 provenance 纪律（2026-12-05 实例，用户当场指出）
+
+现象（真事，不是设想）：用户说「重新总结」，产出的那份总结用的是上下文压缩检查点体裁
+（Primary Request / Key Technical Concepts / Files and Code / Current Work / Next Step / Critical Context），
+并且把三类完全不同的来源合写成同一层事实：
+
+| 来源 | 当次实际出现的例子 | 性质 |
+|---|---|---|
+| ① 本会话真实发生的事 | 移植 event-store、修子代理 TypeError、探针验证 | 证据（transcript） |
+| ② 系统每轮注入的记忆快照 | 白板「当前状态 · HEAD ae15825b」、四段式交接账本、昨日反思、用户级规则段 | 注入（injected） |
+| ③ 更早的 compaction checkpoint | 会话开头那份自动检查点及其结论 | 压缩产物（compacted） |
+
+⇒ 结果：一份看起来像权威事实的文档，但读者（包括下一个上下文窗口）无法分辨哪句来自哪里。
+这正是要改的核心失效模式 —— 不是「压缩丢信息」，而是「压缩产物与证据混成同一种东西」。
+
+### 10.1 四条纪律（写进实现，不靠自觉）
+
+| # | 纪律 | 可执行形态 |
+|---|---|---|
+| P1 | 体裁分离：给人读的交付 ≠ 内部压缩检查点 | 用户要「总结」时产出人读摘要；内部 checkpoint 只在系统要求时产出，且不得原样回流当会话历史 |
+| P2 | 三源标注：任何总结必须按来源分区，或逐条带 source | 允许的 source 值：transcript / injected / compacted；混排即视为缺陷 |
+| P3 | 注入段可引用不复制 | 注入内容带机器可读 provenance id；下游产物用 id 引用（句柄），不抄正文 —— 抄正文就失去可追溯性 |
+| P4 | 事件卡只给当前态 + 句柄，不给结论 | 「上次这么修好了」这类硬映射必须落事实层（带反例边界与置信度），不得进摘要 |
+
+### 10.2 与既有不变量的关系
+
+- 强化 I2（摘要只放事实级信息 + 句柄）：摘要本身也要标明它是什么体裁，否则 I2 形同虚设；
+- 强化 I3（每个句柄可回溯）：若摘要抄了正文，回溯链断在摘要处；
+- 与 §0 硬边界一致：我们不生产压缩决策，但必须拒绝让压缩产物冒充证据。
+
+### 10.3 判据（能红的）
+
+1. 给定一份总结产物，能机械判定它是否包含注入段原文片段而没有 source 标注 ⇒ 红；
+2. 内部 checkpoint 体裁出现在用户可见交付里 ⇒ 红（体裁白名单检查）；
+3. 事件卡文本出现「上次/之前这样/曾经」类结论句式 ⇒ 红（P4 的机器可查形态）。
+
+### 10.4 实例二：同一天同一形态再犯一次（2026-12-05，用户「怪来，又混了」）
+
+第二次发生在用户说「好，继续推进」之后：回答同样是压缩检查点体裁
+（Primary Request / Key Technical Concepts / Files and Code / Current Work / Next Step / Critical Context），
+并把 ① 本轮真实动作 ② 系统每轮注入的记忆快照（白板 / 交接账本 / 用户级规则）③ 上一次 compaction 的检查点 再次合写成一层。
+
+⇒ 结论：**这不是偶发，是可复现的体裁惯性**。纪律写在文档里拦不住它，因为产出动作发生在读纪律之后。
+⇒ 修法：把 §10.3 落成**产出前的强制自检**（人侧执行版），而不是事后评审项。
+
+| 环节 | 动作 | 失败处置 |
+|---|---|---|
+| 产出前 | 对草稿跑 `classifyArtifactPre(text)` | 判为 `internal-checkpoint` 而用户要的是总结 ⇒ 重写为 `human-summary`，不得直接发出 |
+| 产出前 | 对草稿跑 `findUnlabeledInjectionPre(text, injectedSnippets)` | `unlabeled.length > 0` ⇒ 加 `[source: injected]` 标注，或删掉该段 |
+| 产出前 | 对交付里的事件卡跑 `findConclusionPhrasesPre(cardsText)` | 非空 ⇒ 该句移入事实层，卡里只留当前态 + 句柄 |
+
+### 10.5 §10.3 判据 ↔ 实现 ↔ 断言 对照（写完文档必须回指，否则文档与测试会漂移）
+
+| §10.3 # | 判据 | 实现 | 断言 |
+|---|---|---|---|
+| 1 | 抄注入原文而无 source 标注 ⇒ 红 | `findUnlabeledInjectionPre`（`lib/artifact-provenance.js:84`） | `smoke-test-p00ii-event-layer.mjs` G 段：无标注命中 1、带标注命中 0 |
+| 2 | 内部 checkpoint 体裁出现在用户可见交付 ⇒ 红 | `classifyArtifactPre`（`:65`） | 同套件 G 段：内部样本判 `internal-checkpoint`，人读样本判 `human-summary` |
+| 3 | 事件卡含「上次/之前这样/曾经」类结论 ⇒ 红 | `findConclusionPhrasesPre`（`:102`）；装配处在 `event-inject.js:79` 计入 `counts.conclusionPhrases` | 同套件 G 段 + P4 反例断言 |
