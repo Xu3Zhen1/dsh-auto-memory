@@ -5,7 +5,7 @@
  *   数据层单测通过 ≠ 能力上线 —— 必须有断言证明**注入文本里真的出现了事件卡**，
  *   以及**没有事件时一个字节都不多**。
  *
- * 九段（每段都能红）：
+ * 十段（每段都能红）：
  *   A 建事件 → append 检查点（同 idemKey 不重复）→ list 可读（数据层端到端）
  *   B 注入：卡片出现、四段正文在文本里、卡片带 id、卡片与目录互斥
  *   C 零字节：无事件 ⇒ 两段皆空且连标题都不出
@@ -15,6 +15,7 @@
  *   G §10 P1/P2/P3：体裁分离 + 三源标注 + 注入不得无标注抄入
  *   H 四条变异负控（优先级降级 / 去掉零字节门 / 渲染器注水 / 无标注抄入）
  *   J 空查询守卫：scope=events 必须放行空 query（否则「枚举全部事件」对模型不可达）+ 还原旧守卫的负控
+ *   K 事件打分管线：rankFn 必须是 recallPassagesPre（返回数组），用 recallExcerptPre（返回字符串）会抛 sort is not a function
  *     变异体必须 node --check 通过（防「因崩溃而红」冒充「因判据而红」）
  */
 import assert from 'node:assert/strict'
@@ -199,6 +200,31 @@ console.log('[J] 空查询守卫：scope=events 放行（旧守卫让「枚举�
   const mutJ = IX.replace(GUARD_NEW, GUARD_OLD)
   ok(mutJ !== IX && mutJ.indexOf(GUARD_NEW) < 0, '★J3 负控：还原成旧守卫后 J1 必红（证明 J1 测的是放行语义，不是字符串存在）')
   ok(IX.split("if (!q || !String(q).trim())").length - 1 === 1, 'J4 events 分支内的「空=枚举」处理存在且唯一（真接线，非仅守卫放行）')
+}
+
+
+console.log('')
+console.log('[K] 事件打分管线：rankFn 用错打分器会抛 sort is not a function（live 实测过的崩溃）')
+{
+  const rp = await import(pathToFileURL(path.join(ROOT, 'lib', 'recall-passages.js')).href)
+  const er = await import(pathToFileURL(path.join(ROOT, 'lib', 'event-recall.js')).href)
+  const evK = { id: 'evt_45d99956', name: 'P0-0ⅱ 事件层上线', summary: '事件库与注入', sections: { goal: '让事件可回查', doing: '已上线', deadend: '无', next: '做通知段' }, checkpoints: [] }
+  const bodyK = er.textOfEventPre(evK)
+
+  const hitsOk = er.collectEventHitsPre([evK], ['事件层'], rp.recallPassagesPre, {})
+  ok(hitsOk.hits.length === 1, '★K1 正确打分器 ⇒ 1 条命中（实得 ' + hitsOk.hits.length + '）')
+  ok(typeof ((hitsOk.hits[0].passages || [])[0] || {}).line === 'string', 'K1b 命中项字段是 passages[].line（渲染层用的就是它）')
+
+  let thrown = null
+  try { er.collectEventHitsPre([evK], ['事件层'], rp.recallExcerptPre, {}) } catch (e) { thrown = e }
+  ok(!!thrown && /sort is not a function/.test(String(thrown && thrown.message)), '★K2 负控：用 recallExcerptPre（返回字符串）当打分器 ⇒ 精确复现「matched.sort is not a function」')
+
+  const BAD = "=> recallExcerptPre(body, terms2, where, full)"
+  ok(IX.indexOf(BAD) < 0, '★K3 源码中已无「rankFn 绑 recallExcerptPre」的错误写法')
+  ok(IX.includes("=> recallPassagesPre(body, terms2, where, full)"), 'K3b rankFn 已绑 recallPassagesPre')
+  ok(IX.includes("if (ps && (ps.line || ps.text))"), 'K4 渲染层取 passages[].line（不是 .text）')
+  ok(IX.split("const { recallExcerptPre, recallPassagesPre } = await import('./recall-passages.js')").length - 1 === 1, 'K5 顶部只声明一次（重复 const 会 SyntaxError）')
+  void bodyK
 }
 
 try { fs.rmSync(tmpRoot, { recursive: true, force: true, maxRetries: 3 }) } catch (_) {}
