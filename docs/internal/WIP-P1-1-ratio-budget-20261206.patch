@@ -1,0 +1,36 @@
+diff --git a/lib/index.js b/lib/index.js
+index 051071e4..9522aae3 100644
+--- a/lib/index.js
++++ b/lib/index.js
+@@ -797,6 +797,15 @@ const DEFAULT_CONFIG = {
+    *  全文永远靠 `memory_recall` / `memory_read` 按需下钻（Tier-0 目录常驻就是为此）。
+    *  需要装下更多语料时应提高 Tier-0 目录的配额（`tier0BudgetShare` / `tier0MaxTokens`），而不是把本值推到几万。 */
+   injectBudgetChars: 8000,
++  /** ★P1-1（2026-12-06，调研结论：Microsoft Learn「预算设成比例而不是数字，因为模型窗口不同」）：
++   *  动态记忆预算的**比例口径**。开启后 `budget = clamp(窗口token × injectBudgetRatio, 1200, 60000)`，
++   *  `injectBudgetChars` 退化为**下限/兜底**（窗口未知或比例≤0 时仍用它）。
++   *  为什么必须改：固定 8000 字符在 200k 与 1M 窗口下是两套完全不同的相对预算，换模型即失准。 */
++  injectBudgetFromWindow: true,
++  /** 预算占窗口 token 的比例。默认 **0.012（1.2%）**：1M 窗口 ⇒ 12,000 字符级（约 6k token）；
++   *  200k 窗口 ⇒ 2,400 字符级。社区实践区间约 0.4%–2%（Claude Code 启动注入 ≈7,850 token ≈ 1M 的 0.8%）。
++   *  ⚠ 不要靠调大本值塞更多语料：全文永远走 memory_recall / memory_read（见 injectBudgetChars 注释）。 */
++  injectBudgetRatio: 0.012,
+   /** C5 三层注入:Tier-0 常驻目录(指引层)开关。默认开——每轮注入"要不要用某条记忆"的索引,
+    *  由 refresh() 从已缓存语料纯文本派生(零额外 IO、零 LLM,契约 S9)。false=回到旧快照。 */
+   tier0CatalogEnabled: true,
+@@ -9693,7 +9702,14 @@ this._readError = undefined
+     const wsEff = s.ws || wsHintPre || ''
+     // 2026-08-27 频率控制:同内容在 snapshotMinGapRounds 轮内不重复注入(减少历史膨胀)。
+     // 用"内容指纹"判断是否变化:剔除铭文日期行(无意义变化源)后,仅日志/反思/笔记等实际内容变化才触发。
+-    const budget = Math.max(Number(cfg.injectBudgetChars) || 1600, 400)
++    // ★P1-1（2026-12-06）：预算改为**窗口比例**，绝对字符数只作下限/兜底（自包含：只读 s/cfg，
++    //   以便源码抽取式测试能把本函数单独拿出来执行）。
++    const budgetFloor = Math.max(Number(cfg.injectBudgetChars) || 1600, 400)
++    const winTokForBudget = Number(s.waterLevelWindow) || 0
++    const ratioForBudget = Number(cfg.injectBudgetRatio)
++    const budget = (cfg.injectBudgetFromWindow !== false && winTokForBudget > 0 && Number.isFinite(ratioForBudget) && ratioForBudget > 0)
++      ? Math.max(budgetFloor, Math.min(Math.round(winTokForBudget * ratioForBudget), 60000))
++      : budgetFloor
+     const segs = []
+     // 自定义 prompt 层(2026-08-27):用户可覆盖各层文案;空覆盖=默认。占位符替换。
+     const L = (key, vars) => {
