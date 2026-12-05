@@ -167,7 +167,9 @@ console.log('[water-hard] H5 重启后不得把历史 compaction/溢出当成「
     '首次观测某会话只建立基线(把已存在的 compaction/溢出记为「已见」)')
   ok(/rt\.lastCompactionSeen = cseq[\s\S]{0,160}?rt\.lastOverflowSeen = oseq/.test(SRC),
     '基线同时覆盖溢出(历史 400 同样不得重放)')
-  ok(/if \(cseq > \(Number\(rt\.lastCompactionSeen\) \|\| 0\)\) \{ compacted = true/.test(SRC),
+  // ★P0-0ⅲ（2026-12-06）：该分支内新增了 post-compact-notice 的 state 写入 ⇒ 原「同一行」正则放宽为「同一分支内」
+  //   （判据意图不变：必须是 seq 前进才 compacted=true；只多允许分支体内换行/额外语句）。
+  ok(/if \(cseq > \(Number\(rt\.lastCompactionSeen\) \|\| 0\)\) \{[\s\S]{0,260}?compacted = true/.test(SRC),
     '基线之后才按「seq 前进」判定新压缩')
 }
 

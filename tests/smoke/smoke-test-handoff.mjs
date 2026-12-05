@@ -1,5 +1,7 @@
 #!/usr/bin/env node
 import { withMemoryAdmissionScopePre } from '../../lib/memory-mutation-transaction.js'
+// ★P0-0ⅲ（2026-12-06）：post-compact-notice 的 §10 P4 判据要复用 provenance 判定器（不另写一套词表）。
+import { findConclusionPhrasesPre } from '../../lib/artifact-provenance.js'
 import { withCalendarLock, canonicalCalendarPath } from '../../lib/calendar-lock.js'
 import { writeTextAtomicPre } from '../../lib/config-io.js'
 import { readPlanPre, planRevisionPre, anchoredPlanPre, archivePlanPre, conflictPlanPre, preparePlanPre } from '../../lib/plan-store.js'
@@ -11,6 +13,7 @@ import { readPlanPre, planRevisionPre, anchoredPlanPre, archivePlanPre, conflict
  *   G2 writePlanSnapshot:首建无归档 → 改写归档旧版 → 同内容不再归档
  *   G3 writeHandoffLedger+readLatestHandoff:同秒双写 -b 后缀防撞,最新篇胜出
  *   G4 renderMemoryDynamic:白板+交接注入在日志段之前 / handoffEnabled=false 隐藏 / 超预算硬截断
+ *   G4c post-compact-notice:窗口内必须注入(must) / 窗口过期零字节 / 去掉时间窗的变异负控 / 分区注册与 must 子集
  */
 import { readFileSync, mkdirSync, writeFileSync, readdirSync, existsSync, mkdtempSync, statSync } from 'node:fs'
 import { readFile, writeFile, mkdir, readdir, stat } from 'node:fs/promises'
@@ -210,6 +213,38 @@ const outBound = run(makeFakeThis(PLAN_LONG, '# 交接账本', true))
 ok(!outBound.includes('[交接续命]'), '已绑定 → 正常注入白板账本,不出兜底行')
 const fakeNoCache = makeFakeThis('', '', true)
 ok(!run(fakeNoCache).includes('[交接续命]'), '未绑定但全局账本未缓存 → 不注入空指针')
+
+
+console.log('[handoff] G4c post-compact-notice（桥接契约 §7 第 2 步 · P0-0ⅲ）')
+{
+  const fakeN = makeFakeThis('', '', true)
+  fakeN.state.compactNoticeSeq = 7
+  fakeN.state.compactNoticeUntil = Date.now() + 60000
+  const outN = run(fakeN)
+  ok(outN.includes('[压缩提示|系统注入]'), '★窗口内注入压缩提示（系统注入体裁显式标注）')
+  ok(outN.includes('compaction #7'), '★提示带压缩序号（compaction #7）')
+  ok(outN.includes('摘要不是事实'), '提示语明确「摘要不是事实」')
+  ok(findConclusionPhrasesPre(outN).length === 0, '★提示文本不含「上次/之前这样」类结论句式（§10 P4）')
+
+  const fakeE = makeFakeThis('', '', true)
+  fakeE.state.compactNoticeSeq = 7
+  fakeE.state.compactNoticeUntil = Date.now() - 1000
+  ok(!run(fakeE).includes('[压缩提示'), '★负控：时间窗过期 ⇒ 零字节，不注入')
+
+  const dynMut = dynSrc.replace('if (Number(s.compactNoticeUntil) > Date.now()) {', 'if (true) {')
+  ok(dynMut !== dynSrc, '变异体已应用（时间窗条件被替换）')
+  const mutFn = new Function(helperCode + '\n' + envelopeCode + '\nreturn {' + dynMut + '};')()['renderMemoryDynamic']
+  ok(mutFn.call(fakeE, {}).includes('[压缩提示'), '★变异负控：去掉时间窗 ⇒ 过期样本也注入（证明上条真测了时间）')
+
+  // 分区注册：**刻意不列入**可关清单（安全提示不做成开关），但必须是 must 优先级。
+  const keysAt = SRC.indexOf('export const PROMPT_SECTION_KEYS_PRE_V1 = Object.freeze([')
+  const keysBlk = keysAt >= 0 ? SRC.slice(keysAt, SRC.indexOf('])', keysAt)) : ''
+  // 只看**条目行**（注释里会提到该名字，不能算注册）
+  const entryLines = keysBlk.split('\n').filter((l) => /^\s*'[^']+'\s*,/.test(l))
+  ok(entryLines.length >= 13 && !entryLines.some((l) => l.includes("'post-compact-notice'")), '★刻意不列入 PROMPT_SECTION_KEYS_PRE_V1（安全提示不可关，与 frame-* 同族；条目行 ' + entryLines.length + ' 条）')
+  ok(keysBlk.includes('刻意不列入'), '刻意排除的理由留痕在场（不是漏注册）')
+  ok(/pushPart\('otherDynamic', 'post-compact-notice'[\s\S]{0,400}?'must'\)/.test(SRC), '★push 处优先级实参确为 must（不是靠注释声明）')
+}
 
 console.log('[handoff] G5 M-CM2 recall scope 路由(源码守卫+语料检索)')
 ok(SRC.includes("async recall(query, limit = 8, agent, scope = 'all', opts = null)"), 'recall 带 scope 参数(默认 all;P4 可选 opts 扩展)')
@@ -431,6 +466,9 @@ ok(ledgerCalls2.length === 0, '同一历史 compaction 持续不触发(seq 未�
 const twoCmp = [{ type: 'compaction/summary', seq: 3 }, { type: 'compaction/start', seq: 9 }]
 await wlCmp({ messages: [{ text: 'y'.repeat(2400) }], session: { events: twoCmp } })
 ok(ledgerCalls2.length === 1, '基线之后出现**新的** compaction → 硬触发补写(水位仅 0.6)')
+// ★P0-0ⅲ（2026-12-06）：同一次检测必须把「刚压缩过」写入 state 供注入侧读取（否则 post-compact-notice 无源）。
+ok(Number(fCmp.state.compactNoticeUntil) > Date.now(), '★检测到新 compaction ⇒ state.compactNoticeUntil 置为未来（注入侧可读）')
+ok(Number(fCmp.state.compactNoticeSeq) === 9, '★同时记下 compaction 序号（seq=9，实得 ' + String(fCmp.state.compactNoticeSeq) + '）')
 await wlCmp({ messages: [{ text: 'y'.repeat(2400) }], session: { events: twoCmp } })
 ok(ledgerCalls2.length === 1, '同一 compaction 事件不重复补写(seq 去重)')
 // 关闭
