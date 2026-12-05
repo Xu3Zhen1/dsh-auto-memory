@@ -82,7 +82,8 @@ if (registeredTools.length !== 21) throw new Error('expected 21 tools (16 + T4 m
 //   teamEnabled=false 时返回 409 但**仍无条件注册**，故任何档位下都 +1）。
 // ★issue #211（2026-10-04）计数演进：70→71（新增 POST /python-setup/uninstall —— Python 引擎卸载，
 //   loopback-only，pythonBackendEnabled=false 时也**无条件注册**并可用，故任何档位下都 +1）。
-if (registeredRoutes.length !== 76) throw new Error('expected 76 routes, got ' + registeredRoutes.length)
+// ★桥 v1（2026-12-06）：76 → 79 —— 新增 /bridge/adapter、/bridge/compaction-end、/bridge/state（均 loopback-only、无条件注册）。
+if (registeredRoutes.length !== 79) throw new Error('expected 79 routes, got ' + registeredRoutes.length)
 if (sections.length !== 1) throw new Error('expected 1 prompt section (static rules)')
 if (contexts.length !== 2) throw new Error('expected 2 dynamic contexts (memory snapshot + m6 reference tail surface), got ' + contexts.length)
 

@@ -25,6 +25,11 @@ const clientSrc = readFileSync(path.join(root, 'lib', 'client.js'), 'utf8')
 //   .../subagent-gc          : 子代理回收 CLI(tools/subagent-gc.mjs,artifacts/VERIFY-2.2.4.md 自查步骤)
 const HOST_ONLY_WHITELIST = [
   '/api/dsh-auto-memory/activation-inbox',
+  // ★桥 v1（2026-12-06）：三条 loopback-only 端点 —— 非界面消费者：**外部压缩插件**（及排障脚本 curl）。
+  //   刻意不做界面：这是「插件对插件」的机器契约（§2.3），不是给人点的开关；界面上出现只会误导演示为可操作项。
+  '/api/dsh-auto-memory/bridge/adapter',
+  '/api/dsh-auto-memory/bridge/compaction-end',
+  '/api/dsh-auto-memory/bridge/state',
   // ★S2 择优移植（2026-11-08，上游 31b2f3a0）：零额度归档白板 —— 非界面消费者：CLI/模型经 HTTP 触发归档（curl POST ?ws=）。本仓无 memory_upgrade 向导界面，前端按钮暂缺。
   '/api/dsh-auto-memory/upgrade-archive-plan',
   // ★2026-11-09（归档可观测化）：只读状态查询 —— 非界面消费者：
