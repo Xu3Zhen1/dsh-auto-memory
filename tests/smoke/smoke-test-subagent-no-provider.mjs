@@ -71,7 +71,18 @@ console.log('[G] 接线锁：guard 必须在 startActivation 之前，且早退 
   ok(guardBody.includes('return ' + EMPTY), '★G guard 体内 return 空串（不进入派发）')
   ok(guardBody.includes('_wbReleaseInflight()'), '★G 早退前释放 inflight 占位（否则并发闸门漏泄）')
   ok(guardBody.includes('SUBAGENT_REASON_TEXT[_saCap.reason]'), '★G 记录可读原因（把「不可见」变成「可读」）')
-  ok(IX.includes('rep.canDispatch = _capProbe.canDispatch'), 'G subagent-probe 暴露 canDispatch（接口可见）')
+  // ★2026-12-05 修：字段必须落在 **subagentProbeContract()**（action=contract 的 live 判读入口），
+  //   不能落在 subagentProbeRun()（action=run 真跑探针）—— 首次就把字段放错了，导致「代码已新、probe 仍 null」。
+  const iFn = IX.indexOf('async subagentProbeContract() {')
+  const iField = IX.indexOf('out.canDispatch = _capProbe.canDispatch')
+  // 用「从 contract 方法起点到下一个类方法起点」的切片判定字段确实在该方法体内
+  const _nextM = IX.indexOf('\n  async ', iFn + 10)
+  const _nextM2 = IX.indexOf('\n  static ', iFn + 10)
+  const _end = Math.min(...[_nextM, _nextM2].filter((x) => x > 0), IX.length)
+  const _body = IX.slice(iFn, _end)
+  ok(iFn > 0 && iField > iFn && _body.includes('out.canDispatch = _capProbe.canDispatch'),
+    '★G canDispatch 落在 subagentProbeContract() 方法体内（i=' + iField + '）')
+  ok(!IX.includes('rep.canDispatch'), '★G run 探针里不再重复一份（单一真源）')
 }
 
 console.log('')
