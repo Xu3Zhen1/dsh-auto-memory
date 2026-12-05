@@ -86,6 +86,7 @@ function makeFakeThis(over = {}) {
       planText: o.planText || '', latestHandoffText: o.latestHandoffText || '',
       workspaceMap: o.workspaceMap || [], todayGreeting: '', calendarText: o.calendarText || '',
       tier0LayerText: o.tier0LayerText || '',
+      waterLevelWindow: o.waterLevelWindow || 0,
     },
     config: {
       injectBudgetChars: o.injectBudgetChars || 2400,
@@ -93,6 +94,8 @@ function makeFakeThis(over = {}) {
       otherDynamicBudgetChars: o.otherDynamicBudgetChars,
       dayBoundaryMinutes: 450, autoConsolidate: true, promptLayerOverrides: {},
       rulesLayeringMode: o.rulesLayeringMode || 'off',
+      injectBudgetFromWindow: o.injectBudgetFromWindow,
+      injectBudgetRatio: o.injectBudgetRatio,
     },
     memToday: () => '2026-10-17',
     parseCalendar: () => [],
@@ -196,6 +199,30 @@ console.log('[A13-5] 负路径③：_recallStats 缺失 ⇒ 不抛、不写、�
   const rB = runCase({ tier0LayerText: 'T0 '.repeat(20) })
   eq(outA, rB.out, 'A13-5b ★ 有无埋点，注入文本**逐字节相同**（埋点只读，不改注入）')
   eq(rB.probe.calls.length, 1, 'A13-5c 有埋点时恰好记一次')
+}
+
+console.log('[A13-6] ★P1-1 正路径：比例预算随窗口变化，段不消失；关窗负控：window=0 回退兜底')
+{
+  // ★长多行夹具（每行独立、<5000 字符）：只有长文本才能让 budget 成为实际约束。
+  //   （教训 2026-12-06：曾用单行 repeat(1500) = 12000 字符，被 scrubJunkLines 的
+  //   「单行 >5000 疑似 base64」整行丢弃 ⇒ user-memory/project-notes 恒为 0，夹具假红。）
+  const LONG_USER = Array.from({ length: 80 }, (_, i) => '用户级规则第' + i + '条：跨项目约束必须遵守，不得绕过记忆写入纪律。').join('\n')
+  const LONG_NOTES = Array.from({ length: 80 }, (_, i) => '项目决策第' + i + '条：本 fork 不整体 merge 上游，只做自包含模块移植。').join('\n')
+  const base = { userText: LONG_USER, notesText: LONG_NOTES, tier0LayerText: 'Tier-0 目录行'.repeat(20) }
+  const w1m = runCase({ ...base, waterLevelWindow: 1000000, injectBudgetFromWindow: true, injectBudgetRatio: 0.012 })
+  const w200k = runCase({ ...base, waterLevelWindow: 200000, injectBudgetFromWindow: true, injectBudgetRatio: 0.012 })
+  const w0 = runCase({ ...base, waterLevelWindow: 0, injectBudgetFromWindow: true, injectBudgetRatio: 0.012 })
+  const ratioOff = runCase({ ...base, waterLevelWindow: 200000, injectBudgetFromWindow: false, injectBudgetRatio: 0.012 })
+
+  const hasSeg = (r, kind) => (r.env.segments || []).some((s) => s.kind === kind)
+  ok(hasSeg(w1m, 'user-memory') && hasSeg(w1m, 'project-notes'), 'A13-6a 1M 窗口：user-memory/project-notes 段存在（长多行夹具可产出）')
+  ok(hasSeg(w200k, 'user-memory') && hasSeg(w200k, 'project-notes'), 'A13-6b 200k 窗口：user-memory/project-notes 段存在')
+  ok(w1m.out.length > w200k.out.length, 'A13-6c ★ 比例预算生效：1M 窗口注入 > 200k 窗口注入（budget 随窗口增长）', w1m.out.length + ' vs ' + w200k.out.length)
+  const u1 = ((w1m.env.segments || []).find((s) => s.kind === 'user-memory') || {}).chars || 0
+  const u200 = ((w200k.env.segments || []).find((s) => s.kind === 'user-memory') || {}).chars || 0
+  ok(u1 > u200, 'A13-6d user-memory 段 1M > 200k（budget 松 → 段更大）', u1 + ' vs ' + u200)
+  eq(w0.out, ratioOff.out, 'A13-6e ★ 关窗负控：window=0 与比例关闭时注入文本**逐字节相同**（回退兜底）')
+  ok(hasSeg(w0, 'user-memory') && hasSeg(w0, 'project-notes'), 'A13-6f 关窗回退后 user-memory/project-notes 仍存在（兜底路径正常注入）')
 }
 
 console.log('\n[A13] ' + pass + ' passed, ' + fail + ' failed')
