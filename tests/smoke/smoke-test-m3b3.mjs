@@ -42,7 +42,8 @@ apply(ctx, {})
 
 const tool = (name) => registeredTools.find((t) => t.name === name)
 // ★ T4（2026-09-19）：16 → 17 —— 新增 memory_procedure（procedure memory 的模型直写通路，无条件注册）。
-if (registeredTools.length !== 20) throw new Error('expected 20 tools (16 + T4 memory_procedure + P9 memory_rules + M8-B memory_procedure_list), got ' + registeredTools.length)
+// ★P0-0ⅱ（2026-12-05）：20 → 21 —— 新增 memory_event（事件层，无条件注册）。
+if (registeredTools.length !== 21) throw new Error('expected 21 tools (16 + T4 memory_procedure + P9 memory_rules + M8-B memory_procedure_list + P0-0ⅱ memory_event), got ' + registeredTools.length)
 // ★ 记忆工作台（2026-09-24）：54 → 55 —— 新增 POST /workbench（工作台三重校验诊断/修复，无条件注册）。
 // 49 → 50：新增只读路由 GET /recall-stats（2026-09-22）。
 // ★2026-09-27：65 → 66（/team-compliance 落线）

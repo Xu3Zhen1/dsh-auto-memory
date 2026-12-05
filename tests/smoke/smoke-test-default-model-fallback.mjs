@@ -3,6 +3,10 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import vm from 'node:vm'
 import { parseModelWindowsPre, pickWindowPre } from '../../lib/water-window.js'
+// ★2026-12-05（P0-0ⅱ 同批回归）：_runSubagentOnce 新增对 resolveSubagentDispatchPre 的调用（派发能力前置判定），
+//   该函数定义在 lib/subagent-capability.js ⇒ vm 切片内没有它 ⇒ ReferenceError 被 catch 吞掉 ⇒ 回退路径整体失效。
+//   与既有 callSubagentStartPre 适配层同一先例：切片外依赖必须显式注入上下文。
+import { resolveSubagentDispatchPre } from '../../lib/subagent-capability.js'
 
 const source = readFileSync(new URL('../../lib/index.js', import.meta.url), 'utf8').replace(/\r\n/g, '\n')
 const start = source.indexOf('  async _runSubagentOnce(text, label, agent, timeoutMs) {')
@@ -28,6 +32,7 @@ async function run(settings, registered = ['spawn'], config = { subagentProvider
     AbortController, setTimeout, clearTimeout, Date, console: { error() {} },
     diag() {}, WB_GATED_JOBS: [], subagentJob: () => 'sum',
     readSettingsTextPre: async () => settings,
+    resolveSubagentDispatchPre, // ★2026-12-05：切片外依赖，必须注入（否则 ReferenceError 被吞）
   })
   if (parserStart >= 0) vm.runInContext(source.slice(parserStart, parserEnd), context)
   if (adapterStart >= 0) vm.runInContext(source.slice(adapterStart, adapterEnd), context)

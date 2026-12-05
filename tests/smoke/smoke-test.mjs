@@ -67,7 +67,8 @@ console.log('routes:', registeredRoutes.map((r) => r.path).join(', '))
 
 // ★ T4（2026-09-19）：16 → 17 —— 新增 memory_procedure（procedure memory 的模型直写通路）。
 //   该工具**无条件注册**（不像 expand/trace 受 boardMode=graph 闸门），故任何档位下都 +1。
-if (registeredTools.length !== 20) throw new Error('expected 20 tools (16 + T4 memory_procedure + P9 memory_rules + M8-B memory_procedure_list), got ' + registeredTools.length)
+// ★P0-0ⅱ（2026-12-05）：20 → 21 —— 新增 memory_event（事件层：create/set/append/close/list，无条件注册）。
+if (registeredTools.length !== 21) throw new Error('expected 21 tools (16 + T4 memory_procedure + P9 memory_rules + M8-B memory_procedure_list + P0-0ⅱ memory_event), got ' + registeredTools.length)
 // ★ 召回统计（2026-09-22）：49 → 50 —— 新增只读路由 GET /recall-stats（面板「统计」页签的数据源）。
 //   该路由**无条件注册**（不受任何开关闸门约束），故任何档位下都 +1。
 // ★ 记忆工作台（2026-09-24）：54 → 55 —— 新增 POST /workbench（工作台三重校验诊断/修复；
