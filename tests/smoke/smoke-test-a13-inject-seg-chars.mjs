@@ -99,6 +99,7 @@ function makeFakeThis(over = {}) {
       injectBudgetFromWindow: o.injectBudgetFromWindow,
       injectBudgetRatio: o.injectBudgetRatio,
       injectBudgetFloorRatio: o.injectBudgetFloorRatio,
+      waterLevelWindowTokens: o.waterLevelWindowTokens,
     },
     memToday: () => '2026-10-17',
     parseCalendar: () => [],
@@ -252,6 +253,27 @@ console.log('[A13-7] ★P1-2a 方案 A：下限随窗口缩放 + 轻量档（sli
   ok(seg(w600, 'handoff-ledger') < seg(w700, 'handoff-ledger'), 'A13-7e ★ 同上，账本段也切 slim', seg(w600, 'handoff-ledger') + ' vs ' + seg(w700, 'handoff-ledger'))
   eq(noFloor144.out.length, noFloor200.out.length, 'A13-7f ★★ 负控：去掉 floorRatio ⇒ 144K 与 200K 注入**相等**（回退旧式恒定下限，证明 7b 真测了 floor）')
   ok(w144.env && (w144.env.chars || {}).total > 0, 'A13-7g 账本仍自洽（envelope.chars.total > 0）')
+}
+console.log('[A13-8] ★P1-2a 补：窗口来源回落配置（waterLevelWindowTokens）')
+{
+  const LONG_USER8 = Array.from({ length: 80 }, (_, i) => '用户级规则第' + i + '条：窗口来源回落验证，每行独立不复读。').join('\n')
+  const LONG_NOTES8 = Array.from({ length: 80 }, (_, i) => '项目决策第' + i + '条：状态窗口优先于配置窗口。').join('\n')
+  const base8 = { userText: LONG_USER8, notesText: LONG_NOTES8, tier0LayerText: 'Tier-0 目录行'.repeat(20),
+    injectBudgetChars: 8000, injectBudgetFromWindow: true, injectBudgetRatio: 0.012, injectBudgetFloorRatio: 0.03 }
+  const cfg144 = runCase({ ...base8, waterLevelWindow: 0, waterLevelWindowTokens: 144000 })
+  const cfg1m = runCase({ ...base8, waterLevelWindow: 0, waterLevelWindowTokens: 1000000 })
+  const stateWins = runCase({ ...base8, waterLevelWindow: 1000000, waterLevelWindowTokens: 144000 })
+  ok(cfg144.out.length < cfg1m.out.length, 'A13-8a ★ 运行时窗口缺失时回落配置窗口：cfg144K < cfg1M', cfg144.out.length + ' vs ' + cfg1m.out.length)
+  eq(stateWins.out.length, cfg1m.out.length, 'A13-8b ★ 运行时窗口优先于配置：state=1M 与 cfg=1M 注入长度相同')
+}
+console.log('[A13-9] ★P1-2a 接线守卫：refresh 必须解析窗口（否则比例预算在纯对话会话恒旁路）')
+{
+  // 说明：这是**接线守卫**（源码级），不是行为判据 —— 行为侧由 A13-7/8 覆盖。
+  //   它钉的是「_doRefresh 里补窗口解析」这条接线不被后续重构静默移除；
+  //   负控：删掉该 if 块或改掉调用名，本条即红。
+  ok(SRC.includes('if (!Number(this.state.waterLevelWindow))'), 'A13-9a refresh 内有「窗口为空才解析」的守卫条件')
+  ok(SRC.includes('const wiWin = await this.resolveWaterWindow()'), 'A13-9b refresh 内真调 resolveWaterWindow（不是只写注释）')
+  ok(SRC.includes('this.state.waterLevelWindow = Number(wiWin.window)'), 'A13-9c 解析结果写回 state.waterLevelWindow（注入侧唯一读取源）')
 }
 console.log('\n[A13] ' + pass + ' passed, ' + fail + ' failed')
 process.exit(fail ? 1 : 0)
