@@ -90,12 +90,15 @@ function makeFakeThis(over = {}) {
     },
     config: {
       injectBudgetChars: o.injectBudgetChars || 2400,
-      handoffEnabled: false, handoffPlanChars: 500, handoffLedgerChars: 400,
+      handoffEnabled: o.handoffEnabled !== undefined ? o.handoffEnabled : false,
+      handoffPlanChars: o.handoffPlanChars || 500, handoffLedgerChars: o.handoffLedgerChars || 400,
+      slimPlanChars: o.slimPlanChars, slimLedgerChars: o.slimLedgerChars,
       otherDynamicBudgetChars: o.otherDynamicBudgetChars,
       dayBoundaryMinutes: 450, autoConsolidate: true, promptLayerOverrides: {},
       rulesLayeringMode: o.rulesLayeringMode || 'off',
       injectBudgetFromWindow: o.injectBudgetFromWindow,
       injectBudgetRatio: o.injectBudgetRatio,
+      injectBudgetFloorRatio: o.injectBudgetFloorRatio,
     },
     memToday: () => '2026-10-17',
     parseCalendar: () => [],
@@ -225,5 +228,30 @@ console.log('[A13-6] ★P1-1 正路径：比例预算随窗口变化，段不消
   ok(hasSeg(w0, 'user-memory') && hasSeg(w0, 'project-notes'), 'A13-6f 关窗回退后 user-memory/project-notes 仍存在（兜底路径正常注入）')
 }
 
+console.log('[A13-7] ★P1-2a 方案 A：下限随窗口缩放 + 轻量档（slim 白板/账本）')
+{
+  const LONG_USER = Array.from({ length: 80 }, (_, i) => '用户级规则第' + i + '条：跨窗口缩放验证，每行独立不复读。').join('\n')
+  const LONG_NOTES = Array.from({ length: 80 }, (_, i) => '项目决策第' + i + '条：轻量档只改额度不改语义。').join('\n')
+  const LONG_PLAN = Array.from({ length: 60 }, (_, i) => '## 白板卡第' + i + '张：本行用于验证 slim 额度与完整额度之差。').join('\n')
+  const base = { userText: LONG_USER, notesText: LONG_NOTES, planText: LONG_PLAN, latestHandoffText: LONG_PLAN,
+    tier0LayerText: 'Tier-0 目录行'.repeat(20), injectBudgetChars: 8000, injectBudgetFromWindow: true,
+    injectBudgetRatio: 0.012, injectBudgetFloorRatio: 0.03, handoffEnabled: true, handoffPlanChars: 1200, handoffLedgerChars: 800 }
+  const w144 = runCase({ ...base, waterLevelWindow: 144000 })
+  const w200 = runCase({ ...base, waterLevelWindow: 200000 })
+  const w600 = runCase({ ...base, waterLevelWindow: 600000 })
+  const w700 = runCase({ ...base, waterLevelWindow: 700000 })
+  const w1m = runCase({ ...base, waterLevelWindow: 1000000 })
+  const noFloor144 = runCase({ ...base, injectBudgetFloorRatio: undefined, waterLevelWindow: 144000 })
+  const noFloor200 = runCase({ ...base, injectBudgetFloorRatio: undefined, waterLevelWindow: 200000 })
+  const seg = (r, kind) => ((r.env.segments || []).find((s) => s.kind === kind) || {}).chars || 0
+
+  ok(seg(w144, 'user-memory') > 0 && seg(w144, 'project-notes') > 0, 'A13-7a 144K 窗口 must 两段仍在（缩预算不丢段）')
+  ok(w144.out.length < w200.out.length, 'A13-7b ★ 下限随窗口缩放：144K 注入 < 200K 注入（旧式都吃 8,000 下限 ⇒ 两者相等）', w144.out.length + ' vs ' + w200.out.length)
+  ok(w200.out.length <= w1m.out.length, 'A13-7c 200K ≤ 1M（不越序）')
+  ok(seg(w600, 'whiteboard-plan') < seg(w700, 'whiteboard-plan'), 'A13-7d ★ 轻量档按窗口切：600K(低于 667K 门槛)白板 < 700K(高于门槛)白板', seg(w600, 'whiteboard-plan') + ' vs ' + seg(w700, 'whiteboard-plan'))
+  ok(seg(w600, 'handoff-ledger') < seg(w700, 'handoff-ledger'), 'A13-7e ★ 同上，账本段也切 slim', seg(w600, 'handoff-ledger') + ' vs ' + seg(w700, 'handoff-ledger'))
+  eq(noFloor144.out.length, noFloor200.out.length, 'A13-7f ★★ 负控：去掉 floorRatio ⇒ 144K 与 200K 注入**相等**（回退旧式恒定下限，证明 7b 真测了 floor）')
+  ok(w144.env && (w144.env.chars || {}).total > 0, 'A13-7g 账本仍自洽（envelope.chars.total > 0）')
+}
 console.log('\n[A13] ' + pass + ' passed, ' + fail + ' failed')
 process.exit(fail ? 1 : 0)
