@@ -105,7 +105,14 @@ function makeFake(over = {}) {
     _recallStats: probe,
     _probe: probe,
   }
-  fake.turnBoundaryKeyPre = () => String(fake._turn || '')
+  fake.turnBoundaryKeyPre = () => (o.turnKeyAlwaysEmpty ? '' : String(fake._turn || ''))
+  // ★P1-3 二次修（2026-12-07）接线：runtime 兜底副本 + 判定留痕探针
+  //   `currentRuntime()` 是生产引擎的既有方法；夹具必须提供它，否则「标记双读」永远只读 state,
+  //   等于没测到兜底路径（本套件第三次踩的夹具缺口：新接线要有对应的假依赖）。
+  fake.runtime = {}
+  fake.currentRuntime = () => fake.runtime
+  fake._diagCalls = []
+  fake._profileGateDiag = (info) => { fake._diagCalls.push(JSON.parse(JSON.stringify(info || {}))) }
   return fake
 }
 const segOf = (r, name) => (r.segs || []).find((s) => String(s.name) === name) || null
@@ -113,6 +120,12 @@ const run = (fake, turnKey) => {
   fake._probe.calls.length = 0
   fake._turn = turnKey
   const out = renderFn.call(fake, { agent: { id: 'sess-1' } })
+  return { out, segs: fake._probe.calls[0] || [] }
+}
+/** 带 session 事件的调用（回退键判据用）：回合键由事件里的 turn/start 计数派生。 */
+const runWithEvents = (fake, events) => {
+  fake._probe.calls.length = 0
+  const out = renderFn.call(fake, { agent: { id: 'sess-1', session: { events } } })
   return { out, segs: fake._probe.calls[0] || [] }
 }
 
@@ -163,6 +176,45 @@ ok(SRC.includes('profileInjectTurn'), 'D6a state 上有回合标记 profileInjec
 ok(SRC.includes("'profile-delta'"), 'D6b 增量段名 profile-delta 存在')
 ok(SRC.includes('profileDeltaChars'), 'D6c 配置键 profileDeltaChars 存在')
 ok(SRC.includes('profileInjectEnabled'), 'D6d 开关 profileInjectEnabled 存在')
+
+console.log('[P1-3/D7] 回合键回退源：主源恒空 ⇒ 用 turn/start 计数切增量（live 失效的修法判据）')
+const f7 = makeFake({ turnKeyAlwaysEmpty: true })
+const ev1 = [{ type: 'turn/start', data: { turn: 1 } }, { type: 'step/start', data: { turn: 1, step: 1 } }]
+const r7a = runWithEvents(f7, ev1)
+ok(!!segOf(r7a, 'user-memory'), 'D7a 回退键首轮仍是全量 user-memory')
+ok(f7.state.profileInjectTurn === 'turn-start:1', 'D7b 回退键写进 state 标记', f7.state.profileInjectTurn)
+f7.state.userText = USER_TEXT + '\n' + NEW_LINE
+const ev2 = ev1.concat([{ type: 'turn/start', data: { turn: 2 } }])
+const r7b = runWithEvents(f7, ev2)
+ok(!!segOf(r7b, 'profile-delta'), 'D7c 回退键第二轮出现 profile-delta')
+ok(!segOf(r7b, 'user-memory'), 'D7d 回退键第二轮不再整段重注')
+ok(!!(r7b.out && r7b.out.indexOf('本轮新增的偏好') >= 0), 'D7e 回退键增量仍含新增条目')
+
+console.log('[P1-3/D8] 标记丢失兜底：state 标记被抹掉但 runtime 副本在 ⇒ 仍判增量')
+const f8 = makeFake({ turnKey: 'turn:1' })
+run(f8, 'turn:1')
+ok(f8.runtime.profileInjectTurn === 'turn:1', 'D8a 首轮同时把标记镜像到 runtime', f8.runtime.profileInjectTurn)
+delete f8.state.profileInjectTurn
+delete f8.state.profileInjectedLines
+f8.state.userText = USER_TEXT + '\n' + NEW_LINE
+f8._diagCalls.length = 0
+const r8 = run(f8, 'turn:2')
+ok(!!segOf(r8, 'profile-delta'), 'D8b state 标记丢失时靠 runtime 副本仍走增量')
+const lastDiag = f8._diagCalls[f8._diagCalls.length - 1] || {}
+eq(lastDiag.prevSrc, 'runtime', 'D8c diag 明确记录标记来自 runtime 兜底')
+
+console.log('[P1-3/D9] 判定留痕接线（防「live 失效时无任何证据」重演）')
+ok(SRC.includes('_profileGateDiag'), 'D9a 判定留痕方法存在')
+ok(SRC.includes('this._profileGateDiag({'), 'D9b 渲染函数内调用留痕')
+ok(f8._diagCalls.length > 0, 'D9c 渲染真的产出了判定记录', f8._diagCalls.length)
+
+console.log('[P1-3/D10] 主源优先：有回合键时不得被回退源覆盖')
+const f10 = makeFake({ turnKey: 'turn:7' })
+f10._diagCalls.length = 0
+const ev10 = Array.from({ length: 42 }, (_, i) => ({ type: 'turn/start', data: { turn: i + 1 } }))
+runWithEvents(f10, ev10)
+const d10 = f10._diagCalls[0] || {}
+eq(d10.key, 'turn:7', 'D10a 主源 turn 键优先于 turn/start 计数')
 
 console.log('\n[P1-3] ' + pass + ' passed, ' + fail + ' failed')
 process.exit(fail === 0 ? 0 : 1)
