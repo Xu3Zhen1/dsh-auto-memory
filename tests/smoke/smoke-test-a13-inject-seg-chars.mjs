@@ -265,7 +265,7 @@ console.log('[A13-8] ★P1-2a 补：窗口来源回落配置（waterLevelWindowT
   const cfg1m = runCase({ ...base8, waterLevelWindow: 0, waterLevelWindowTokens: 1000000 })
   const stateWins = runCase({ ...base8, waterLevelWindow: 1000000, waterLevelWindowTokens: 144000 })
   ok(cfg144.out.length < cfg1m.out.length, 'A13-8a ★ 运行时窗口缺失时回落配置窗口：cfg144K < cfg1M', cfg144.out.length + ' vs ' + cfg1m.out.length)
-  eq(stateWins.out.length, cfg1m.out.length, 'A13-8b ★ 运行时窗口优先于配置：state=1M 与 cfg=1M 注入长度相同')
+  eq(stateWins.out.length, cfg144.out.length, 'A13-8b ★ 手动配置优先于运行时探测：state=1M 但 cfg=144K ⇒ 按 144K 算（与纯 cfg144K 同长）')
 }
 console.log('[A13-9] ★P1-2a 接线守卫：refresh 必须解析窗口（否则比例预算在纯对话会话恒旁路）')
 {
