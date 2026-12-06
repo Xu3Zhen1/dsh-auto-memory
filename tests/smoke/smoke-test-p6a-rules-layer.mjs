@@ -114,7 +114,7 @@ console.log('[P6A-3] ★T7-3 措辞分层：规则类用约束语，参考类保
   ok(/必须|约束|不是可选/.test(RULES_SECTION_GUIDE_PRE_V1), '规则段引导语含约束语（"必须"/"约束"）')
   ok(/参考/.test(REFERENCE_SECTION_GUIDE_PRE_V1), '参考段引导语保留"参考"语义')
   ok(!/参考/.test(RULES_SECTION_GUIDE_PRE_V1), '★规则段引导语里**没有**"参考"二字（这正是要修的病）')
-  ok(/\u5fc5\u987b\u9075\u5b88/.test(RULES_SECTION_TITLE_PRE_V1), '规则段标题含"必须遵守"（醒目）')
+  ok(/\u5fc5\u7136\u9001\u8fbe/.test(RULES_SECTION_TITLE_PRE_V1) && /\u4e0d\u4fdd\u8bc1\u9075\u5b88/.test(RULES_SECTION_TITLE_PRE_V1), '★P1-4 规则段标题改为「必然送达，不保证遵守」（不再暗示必然遵守）')
 
   const layer = extractRulesLayerPre({ userText: USER_MEM, rulesLayeringMode: 'self' })
   const sec = renderRulesSectionPre(layer)

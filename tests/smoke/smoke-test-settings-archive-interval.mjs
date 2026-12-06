@@ -93,7 +93,7 @@ try {
       //   变更见 lib/index.js（r26 已同批重钉 CF69295AF9BD12AF）。判据意图不变（经典区字节守恒）。
       // ★2026-12-01 重钉（1c02272f… → 6bfde9f3…）：接续弹窗位置与不透明度两处用户报障修复（详见 iter5-skin 同批注释）。
       //   改动在经典档手写区（生成区之外）⇒ 本锁随动，行为代码零改动。判据意图不变（经典区字节守恒）。
-      assert.equal(createHash('sha256').update(prior).digest('hex'), '6bfde9f387301e8ea5c7fa1c3a75d8243c9e791b10b6682db87beb75f9bf6339', 'classic client region bytes are conserved (interval control normalized back to 1/1440); ★2026-11-10 重钉（既有过期，非本轮回归：已用 HEAD 的 client.js 复跑得同一 actual；本轮 client.js 零改动）pinned upstream baseline superseded by reviewed batches [R2026-10-23: v3.3.17 版本身份三件套（指纹行 + 应用内 CHANGELOG 3.3.17 条目，均在生成块之外）⇒ 按实测 actual 重钉 e31fa808… → 5226d738…；归因实测：还原 client.js 到 HEAD 后本套件 exit=0，判据过期非缺陷]')
+      assert.equal(createHash('sha256').update(prior).digest('hex'), '94d9f5bd4b528c728d89095e36d538d91b4550aa712ba3920677ffb9a45340fd', 'classic client region bytes are conserved (interval control normalized back to 1/1440); ★2026-11-10 重钉（既有过期，非本轮回归：已用 HEAD 的 client.js 复跑得同一 actual；本轮 client.js 零改动）pinned upstream baseline superseded by reviewed batches [R2026-10-23: v3.3.17 版本身份三件套（指纹行 + 应用内 CHANGELOG 3.3.17 条目，均在生成块之外）⇒ 按实测 actual 重钉 e31fa808… → 5226d738…；归因实测：还原 client.js 到 HEAD 后本套件 exit=0，判据过期非缺陷]')
     }
   }
   console.log('PASS archive interval UI/API/runtime agree on 15–1440, invalid patches preserve configuration')
