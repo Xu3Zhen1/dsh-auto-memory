@@ -156,5 +156,26 @@ ok(SRC.indexOf('mustPartMax') >= 0, 'F5b 渲染侧 mustPartMax 存在')
 ok(/mustFloorChars[,}]/.test(SRC), 'F5c 渲染侧把 mustFloorChars 传给信封')
 ok(ENV_SRC.indexOf('mustFloorShort') >= 0 && ENV_SRC.indexOf('mustFloor:') >= 0, 'F5d 信封返回 mustFloor 投影')
 
+console.log('[P1-4/F3d] 只查内容型 must 段：结构性框架行不参与下限核验（防每轮误报）')
+const envFrame = compose({
+  segments: [
+    { bucket: 'otherDynamic', kind: 'frame-tail', priority: 'must', text: '[x]' },
+    { bucket: 'memoryReferences', kind: 'user-memory', priority: 'must', text: 'x'.repeat(500) },
+  ],
+  limits: { memoryReferences: 2000 },
+  budgetChars: 1800,
+  mustFloorChars: 400,
+  mustFloorKinds: ['user-memory'],
+})
+ok(envFrame && envFrame.mustFloor && envFrame.mustFloor.short.length === 0, 'F3d ★ frame-tail 短但不在 mustFloorKinds ⇒ 不误报')
+const envAllMust = compose({
+  segments: [{ bucket: 'otherDynamic', kind: 'frame-tail', priority: 'must', text: '[x]' }],
+  limits: { memoryReferences: 2000 },
+  budgetChars: 1800,
+  mustFloorChars: 400,
+})
+ok(envAllMust && envAllMust.mustFloor.short.length === 1, 'F3e 不传 mustFloorKinds 时保持旧口径（全部 must 都查）')
+ok(SRC.indexOf('mustFloorKinds') >= 0, 'F3f 渲染侧显式给出 mustFloorKinds（内容型段白名单）')
+
 console.log('\n[P1-4] ' + pass + ' passed, ' + fail + ' failed')
 process.exit(fail === 0 ? 0 : 1)
