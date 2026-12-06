@@ -86,6 +86,7 @@ function makeFakeThis(over = {}) {
       planText: o.planText || '', latestHandoffText: o.latestHandoffText || '',
       workspaceMap: o.workspaceMap || [], todayGreeting: '', calendarText: o.calendarText || '',
       tier0LayerText: o.tier0LayerText || '',
+      eventCardsBlock: o.eventCardsBlock || '',
       waterLevelWindow: o.waterLevelWindow || 0,
     },
     config: {
@@ -272,8 +273,28 @@ console.log('[A13-9] ★P1-2a 接线守卫：refresh 必须解析窗口（否则
   //   它钉的是「_doRefresh 里补窗口解析」这条接线不被后续重构静默移除；
   //   负控：删掉该 if 块或改掉调用名，本条即红。
   ok(SRC.includes('if (!Number(this.state.waterLevelWindow))'), 'A13-9a refresh 内有「窗口为空才解析」的守卫条件')
-  ok(SRC.includes('const wiWin = await this.resolveWaterWindow()'), 'A13-9b refresh 内真调 resolveWaterWindow（不是只写注释）')
+  ok(SRC.includes('waterWindowForSession(String(sidWin))'), 'A13-9b refresh 内**按会话**解析窗口（waterWindowForSession，带 sessionId）')
   ok(SRC.includes('this.state.waterLevelWindow = Number(wiWin.window)'), 'A13-9c 解析结果写回 state.waterLevelWindow（注入侧唯一读取源）')
+}
+console.log('[A13-10] ★2026-12-07 修：轻量档下分项限额须计入段标题开销（否则 recent-logs 被整段丢）')
+{
+  // 场景按**实测 live 几何**构造：Tier-0 目录 ~1.3K（实测 1,276）+ 事件卡 must 段 ~300，
+  // 使 memoryReferences 总量落在两条限额之间：含标题开销 5,478（不丢）/ 不含 4,918（丢 recent-logs）。
+  const LONG_USER10 = Array.from({ length: 200 }, (_, i) => '用户级规则第' + i + '条：轻量档下限额验证，每行独立不复读。').join('\n')
+  const LONG_NOTES10 = Array.from({ length: 200 }, (_, i) => '项目决策第' + i + '条：日志尾部必须保住。').join('\n')
+  const logs10 = Array.from({ length: 160 }, (_, i) => ({ date: '2026-10-17', text: '日志行第' + i + '条：用于压满分项限额，验证标题开销。' }))
+  const PLAN10 = Array.from({ length: 80 }, (_, i) => '## 白板卡第' + i + '张：压满分项限额用。').join('\n')
+  const REFL10 = Array.from({ length: 300 }, (_, i) => '反思行第' + i + '条：压满分项限额用。').join('\n')
+  const r144b = runCase({ userText: LONG_USER10, notesText: LONG_NOTES10, recentLogs: logs10,
+    planText: PLAN10, latestHandoffText: PLAN10, latestReflection: REFL10, latestReflectionDate: '2026-10-16',
+    eventCardsBlock: '事件卡'.repeat(100),
+    tier0LayerText: 'Tier-0 目录行'.repeat(160), waterLevelWindow: 144000, injectBudgetChars: 8000,
+    injectBudgetFromWindow: true, injectBudgetRatio: 0.012, injectBudgetFloorRatio: 0.03,
+    handoffEnabled: true, handoffPlanChars: 1200, handoffLedgerChars: 800 })
+  const dropped10 = (r144b.segs || []).filter((s) => String(s.name).endsWith('(dropped)')).map((s) => String(s.name))
+  ok(!!r144b.out && r144b.out.length > 0, 'A13-10a 前提：144K 轻量档场景可渲染')
+  ok(dropped10.indexOf('recent-logs(dropped)') < 0, 'A13-10b ★ 日志尾部未被整段丢弃（分项限额已含每段标题开销）', JSON.stringify(dropped10))
+  ok((r144b.segs || []).some((s) => s.name === 'recent-logs'), 'A13-10c 日志段仍在账本里（name=recent-logs）')
 }
 console.log('\n[A13] ' + pass + ' passed, ' + fail + ' failed')
 process.exit(fail ? 1 : 0)
