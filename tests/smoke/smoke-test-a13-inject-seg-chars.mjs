@@ -85,6 +85,7 @@ function makeFakeThis(over = {}) {
       notesText: o.notesText != null ? o.notesText : '项目笔记正文'.repeat(30),
       planText: o.planText || '', latestHandoffText: o.latestHandoffText || '',
       workspaceMap: o.workspaceMap || [], todayGreeting: '', calendarText: o.calendarText || '',
+      skillsCatalogText: o.skillsCatalogText || '',
       tier0LayerText: o.tier0LayerText || '',
       eventCardsBlock: o.eventCardsBlock || '',
       waterLevelWindow: o.waterLevelWindow || 0,
@@ -95,6 +96,7 @@ function makeFakeThis(over = {}) {
       handoffPlanChars: o.handoffPlanChars || 500, handoffLedgerChars: o.handoffLedgerChars || 400,
       slimPlanChars: o.slimPlanChars, slimLedgerChars: o.slimLedgerChars,
       otherDynamicBudgetChars: o.otherDynamicBudgetChars,
+      otherDynamicFromBudget: o.otherDynamicFromBudget,
       dayBoundaryMinutes: 450, autoConsolidate: true, promptLayerOverrides: {},
       rulesLayeringMode: o.rulesLayeringMode || 'off',
       injectBudgetFromWindow: o.injectBudgetFromWindow,
@@ -295,6 +297,47 @@ console.log('[A13-10] ★2026-12-07 修：轻量档下分项限额须计入段�
   ok(!!r144b.out && r144b.out.length > 0, 'A13-10a 前提：144K 轻量档场景可渲染')
   ok(dropped10.indexOf('recent-logs(dropped)') < 0, 'A13-10b ★ 日志尾部未被整段丢弃（分项限额已含每段标题开销）', JSON.stringify(dropped10))
   ok((r144b.segs || []).some((s) => s.name === 'recent-logs'), 'A13-10c 日志段仍在账本里（name=recent-logs）')
+}
+
+console.log('[A13-11] ★P1-1 硬门 phase 1：otherDynamic 未显式配置时按本轮预算派生上限')
+const SKILLS = Array.from({ length: 50 }, (_, i) => '技能条目' + i + '：给 KiCad 差分对补等长蛇形而不同时弄坏阻抗（id=proc_pre_da5）。').join('\n')
+{
+  // G1 小窗口（32K ⇒ budget=1,200）：技能库（normal）必须被派生上限整段丢弃，must 框架行保留
+  const r = runCase({ waterLevelWindowTokens: 32768, injectBudgetFromWindow: true,
+    injectBudgetRatio: 0.012, injectBudgetFloorRatio: 0.03, skillsCatalogText: SKILLS })
+  const dropped = (r.env.dropped || []).map((d) => d.kind)
+  ok(dropped.indexOf('skills-catalog') >= 0, 'A13-11a ★ 小窗口下技能库被派生上限丢弃（other ≤ budget 生效）', JSON.stringify(dropped))
+  ok(String(r.out).indexOf('技能条目49') < 0, 'A13-11b 被丢技能库内容不在注入文本里')
+  ok(String(r.out).indexOf('</memory_system>') >= 0, 'A13-11c must 框架尾行仍保留（must 不丢）')
+  ok((r.full && r.full.degradations || r.env.degradations || []).some((d) => d.code === 'over-limit-dropped' && d.bucket === 'otherDynamic'), 'A13-11d 丢弃可见（over-limit-dropped 降级，不静默）')
+}
+{
+  // G2 大窗口（1M ⇒ budget=12,000）：派生上限不咬人，技能库保留
+  const r = runCase({ waterLevelWindowTokens: 1000000, injectBudgetFromWindow: true,
+    injectBudgetRatio: 0.012, injectBudgetFloorRatio: 0.03, skillsCatalogText: SKILLS })
+  const dropped = (r.env.dropped || []).map((d) => d.kind)
+  ok(dropped.indexOf('skills-catalog') < 0, 'A13-11e ★ 大窗口下技能库保留（派生上限不误伤）', JSON.stringify(dropped))
+  ok(String(r.out).indexOf('技能条目49') >= 0, 'A13-11f 技能库内容在注入文本里')
+}
+{
+  // G3 显式配置最优先：小窗口 + 显式 5000 ⇒ 派生被跳过，技能库保留
+  const r = runCase({ waterLevelWindowTokens: 32768, injectBudgetFromWindow: true,
+    injectBudgetRatio: 0.012, injectBudgetFloorRatio: 0.03, skillsCatalogText: SKILLS, otherDynamicBudgetChars: 5000 })
+  const dropped = (r.env.dropped || []).map((d) => d.kind)
+  ok(dropped.indexOf('skills-catalog') < 0, 'A13-11g ★ 显式 otherDynamicBudgetChars 优先于派生', JSON.stringify(dropped))
+}
+{
+  // G4 关窗回退路径逐字节旧口径：窗口未知 ⇒ 不派生，技能库保留
+  const r = runCase({ waterLevelWindowTokens: 0, skillsCatalogText: SKILLS })
+  const dropped = (r.env.dropped || []).map((d) => d.kind)
+  ok(dropped.indexOf('skills-catalog') < 0, 'A13-11h ★ 窗口未知（budgetFromWindow=false）不派生（旧路径不变）', JSON.stringify(dropped))
+}
+{
+  // G5 显式关闭派生开关：otherDynamicFromBudget=false ⇒ 回到「未配置即不设限」
+  const r = runCase({ waterLevelWindowTokens: 32768, injectBudgetFromWindow: true,
+    injectBudgetRatio: 0.012, injectBudgetFloorRatio: 0.03, skillsCatalogText: SKILLS, otherDynamicFromBudget: false })
+  const dropped = (r.env.dropped || []).map((d) => d.kind)
+  ok(dropped.indexOf('skills-catalog') < 0, 'A13-11i ★ otherDynamicFromBudget=false 关闭派生（可退回旧行为）', JSON.stringify(dropped))
 }
 console.log('\n[A13] ' + pass + ' passed, ' + fail + ' failed')
 process.exit(fail ? 1 : 0)
