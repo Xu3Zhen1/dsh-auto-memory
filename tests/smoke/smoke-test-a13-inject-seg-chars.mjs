@@ -382,5 +382,35 @@ console.log('[A13-12] ★P1-1 硬门 phase 2（用户裁定 2A）：total 级硬
   ok(codes3.every((c) => String(c).indexOf('over-total-cap') < 0), 'A13-12h ★ 窗口未知不启用 total 硬门（旧路径不变）', JSON.stringify(codes3))
 }
 
+console.log('[A13-13] ★P1-1 验收修：预算可见性口径必须与硬门同源（1M 不误报 over-budget-total）')
+// ⚠ 夹具必须声明在块外：A13-13a/13b 与 13c/13d 是两个独立块，块内 const 跨不过去（首版踩过 ReferenceError）。
+const U13 = Array.from({ length: 120 }, (_, i) => '用户级硬性约束第' + i + '条：跨项目规则必须长期遵守，不得绕过记忆写入纪律。').join('\n')
+const P13 = Array.from({ length: 200 }, (_, i) => '白板第' + i + '节：项目全貌与结构事实，含架构决策与发布边界。').join('\n')
+const R13 = Array.from({ length: 200 }, (_, i) => '日志第' + i + '行：完成了阶段性工作并复跑全量判据，记录实测读数与归因。').join('\n')
+const F13 = '## 成果回顾\n' + '反思条目：判据必须带运行时留痕，且几何要可区分。'.repeat(40)
+{
+  // 造一份「总量 > 旧绝对常量 8,000 但 < 1M 真实预算 12,000」的真实内容
+  // 几何：窗口 1M ⇒ sub=(12000-500)/4≈2875；填满 user/plan/ledger/logs 四段 ⇒ 总量落在 (8,000, 12,000]
+  const r = runCase({ waterLevelWindowTokens: 1000000, injectBudgetFromWindow: true,
+    injectBudgetRatio: 0.012, injectBudgetFloorRatio: 0.03, injectBudgetChars: 8000,
+    userText: U13, notesText: '', planText: P13, latestHandoffText: P13,
+    latestReflection: F13, latestReflectionDate: '2026-10-16', recentLogs: [{ date: '2026-10-17', text: R13 }],
+    handoffEnabled: true, handoffPlanChars: 2800, handoffLedgerChars: 2800 })
+  const total = r.full ? r.full.chars.total : -1
+  ok(total > 8000 && total <= 12000, 'A13-13a 前提：总量落在（旧常量 8,000, 真实预算 12,000] 区间内', total)
+  const codes = ((r.full && r.full.degradations) || []).map((d) => d.code)
+  ok(codes.indexOf('over-budget-total') < 0, 'A13-13b ★ 1M 窗口下不再误报 over-budget-total（可见性口径 = 比例预算）', JSON.stringify(codes))
+}
+{
+  // 关窗回退：窗口未知 ⇒ budgetChars 仍等于 max(injectBudgetChars, 400) = 旧常量 ⇒ 行为逐字节不变
+  const r = runCase({ waterLevelWindowTokens: 0, injectBudgetChars: 8000, userText: U13, notesText: '',
+    planText: P13, latestHandoffText: P13, latestReflection: F13, latestReflectionDate: '2026-10-16',
+    recentLogs: [{ date: '2026-10-17', text: R13 }], handoffEnabled: true, handoffPlanChars: 2800, handoffLedgerChars: 2800 })
+  const codes = ((r.full && r.full.degradations) || []).map((d) => d.code)
+  const total = r.full ? r.full.chars.total : -1
+  ok(total > 8000, 'A13-13c 前提：回退路径总量 > 8,000', total)
+  ok(codes.indexOf('over-budget-total') >= 0, 'A13-13d ★ 关窗回退仍按旧常量报超预算（回退路径行为不变）', JSON.stringify(codes))
+}
+
 console.log('\n[A13] ' + pass + ' passed, ' + fail + ' failed')
 process.exit(fail ? 1 : 0)
