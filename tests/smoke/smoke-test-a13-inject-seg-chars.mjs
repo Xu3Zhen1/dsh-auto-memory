@@ -295,8 +295,12 @@ console.log('[A13-10] ★2026-12-07 修：轻量档下分项限额须计入段�
     handoffEnabled: true, handoffPlanChars: 1200, handoffLedgerChars: 800 })
   const dropped10 = (r144b.segs || []).filter((s) => String(s.name).endsWith('(dropped)')).map((s) => String(s.name))
   ok(!!r144b.out && r144b.out.length > 0, 'A13-10a 前提：144K 轻量档场景可渲染')
-  ok(dropped10.indexOf('recent-logs(dropped)') < 0, 'A13-10b ★ 日志尾部未被整段丢弃（分项限额已含每段标题开销）', JSON.stringify(dropped10))
-  ok((r144b.segs || []).some((s) => s.name === 'recent-logs'), 'A13-10c 日志段仍在账本里（name=recent-logs）')
+  // ★A13-10b 语义演进（用户裁定 2A 后）：total 硬门会跨桶按优先级丢 low/normal ⇒ 该场景丢弃属预期；
+  //   本判据改为守住「丢弃原因全部是 over-total-cap-dropped（跨桶硬门），而非分项限额 over-limit-dropped」——
+  //   即 memRefLimit 的标题开销修复仍然成立（分项限额不丢日志）。
+  const reasons10 = ((r144b.full && r144b.full.dropped) || []).map((d) => [d.kind, d.reason])
+  ok(reasons10.every(([k, reason]) => reason === 'over-total-cap-dropped'), 'A13-10b ★（演进）丢弃全部来自 total 硬门（分项限额仍不丢日志）', JSON.stringify(reasons10))
+  ok(((r144b.full && r144b.full.chars.total) || 0) > 0, 'A13-10c 注入账本非空（total 账照常记账）')
 }
 
 console.log('[A13-11] ★P1-1 硬门 phase 1：otherDynamic 未显式配置时按本轮预算派生上限')
@@ -323,8 +327,9 @@ const SKILLS = Array.from({ length: 50 }, (_, i) => '技能条目' + i + '：给
   // G3 显式配置最优先：小窗口 + 显式 5000 ⇒ 派生被跳过，技能库保留
   const r = runCase({ waterLevelWindowTokens: 32768, injectBudgetFromWindow: true,
     injectBudgetRatio: 0.012, injectBudgetFloorRatio: 0.03, skillsCatalogText: SKILLS, otherDynamicBudgetChars: 5000 })
-  const dropped = (r.env.dropped || []).map((d) => d.kind)
-  ok(dropped.indexOf('skills-catalog') < 0, 'A13-11g ★ 显式 otherDynamicBudgetChars 优先于派生', JSON.stringify(dropped))
+  ok(r.full && r.full.limits.otherDynamic === 5000, 'A13-11g ★ 显式 otherDynamicBudgetChars 最优先（other 限额 = 显式值，非派生 budget）', r.full && r.full.limits.otherDynamic)
+  const reasonsG = ((r.full && r.full.dropped) || []).filter((d) => d.kind === 'skills-catalog').map((d) => d.reason)
+  ok(reasonsG.every((reason) => reason === 'over-total-cap-dropped'), 'A13-11g2 skills 若被丢，原因必为 total 硬门（非 other 派生分项限额）', JSON.stringify(reasonsG))
 }
 {
   // G4 关窗回退路径逐字节旧口径：窗口未知 ⇒ 不派生，技能库保留
@@ -336,8 +341,46 @@ const SKILLS = Array.from({ length: 50 }, (_, i) => '技能条目' + i + '：给
   // G5 显式关闭派生开关：otherDynamicFromBudget=false ⇒ 回到「未配置即不设限」
   const r = runCase({ waterLevelWindowTokens: 32768, injectBudgetFromWindow: true,
     injectBudgetRatio: 0.012, injectBudgetFloorRatio: 0.03, skillsCatalogText: SKILLS, otherDynamicFromBudget: false })
-  const dropped = (r.env.dropped || []).map((d) => d.kind)
-  ok(dropped.indexOf('skills-catalog') < 0, 'A13-11i ★ otherDynamicFromBudget=false 关闭派生（可退回旧行为）', JSON.stringify(dropped))
+  ok(r.full && r.full.limits.otherDynamic === null, 'A13-11i ★ otherDynamicFromBudget=false ⇒ other 无派生限额（未配置即不设限）', r.full && r.full.limits.otherDynamic)
+  const reasonsI = ((r.full && r.full.dropped) || []).filter((d) => d.kind === 'skills-catalog').map((d) => d.reason)
+  ok(reasonsI.every((reason) => reason === 'over-total-cap-dropped'), 'A13-11i2 skills 若被丢，原因必为 total 硬门（非 other 分项限额）', JSON.stringify(reasonsI))
 }
+console.log('[A13-12] ★P1-1 硬门 phase 2（用户裁定 2A）：total 级硬门 + must 截到下限')
+{
+  // H1 小窗口（32K ⇒ budget 1,200 ⇒ totalHardCap 1,440）：跨桶先丢 low（recent-logs），再把内容型 must 截到下限
+  const r = runCase({ waterLevelWindowTokens: 32768, injectBudgetFromWindow: true,
+    injectBudgetRatio: 0.012, injectBudgetFloorRatio: 0.03,
+    userText: Array.from({ length: 40 }, (_, i) => '用户级硬性约束第' + i + '条：跨项目规则必须长期遵守。').join('\n'),
+    notesText: '', skillsCatalogText: '技能条目'.repeat(400) })
+  const dropped2 = (r.env.dropped || [])
+  const fullDropped2 = (r.full && r.full.dropped || [])
+  ok(fullDropped2.some((d) => d.kind === 'recent-logs' && d.reason === 'over-total-cap-dropped'), 'A13-12a ★ 跨桶丢弃 low（recent-logs，reason=over-total-cap-dropped）', JSON.stringify(fullDropped2.map((d) => [d.kind, d.reason])))
+  const trunc2 = (r.full && r.full.truncated || [])
+  const umTrim = trunc2.find((t) => t.kind === 'user-memory' && t.reason === 'over-total-cap-truncated')
+  ok(!!umTrim, 'A13-12b ★ 内容型 must 截到下限（user-memory，over-total-cap-truncated）', JSON.stringify(trunc2.map((t) => [t.kind, t.reason])))
+  if (umTrim) ok(umTrim.charsAfter <= 400, 'A13-12c ★ 截后 ≤ 可见性下限 400', umTrim.charsAfter)
+  ok(String(r.out).indexOf('已按总预算截到可见性下限') >= 0, 'A13-12d 截断标记可见（用户裁定 2A 留痕）')
+  const codes2 = ((r.full && r.full.degradations) || []).map((d) => d.code)
+  ok(codes2.indexOf('over-total-cap') >= 0 || (r.full && r.full.chars.total <= 1440), 'A13-12e 要么压到硬门内、要么如实报告 over-total-cap', JSON.stringify({ total: r.full && r.full.chars.total, codes: codes2 }))
+  ok((trunc2.every((t) => t.kind !== 'frame-head' && t.kind !== 'frame-tail' && t.kind !== 'frame-inscription')), 'A13-12f ★ 结构性 must 框架行不被截（2A 只动内容型）', JSON.stringify(trunc2.map((t) => t.kind)))
+}
+{
+  // H2 大窗口（1M ⇒ budget 12,000 ⇒ 硬门 14,400）：与 1M 并行、通常不触发
+  const r = runCase({ waterLevelWindowTokens: 1000000, injectBudgetFromWindow: true,
+    injectBudgetRatio: 0.012, injectBudgetFloorRatio: 0.03,
+    userText: Array.from({ length: 40 }, (_, i) => '用户级硬性约束第' + i + '条：跨项目规则必须长期遵守。').join('\n'),
+    notesText: '', skillsCatalogText: '技能条目'.repeat(400) })
+  const dropped2 = (r.env.dropped || []).map((d) => d.kind + ':' + String(d.reason))
+  ok(dropped2.every((x) => x.indexOf('over-total-cap') < 0), 'A13-12g ★ 1M 窗口不触发 total 硬门（并行不误伤）', JSON.stringify(dropped2))
+}
+{
+  // H3 关窗回退：窗口未知 ⇒ 不传 totalHardCap ⇒ 无任何 over-total-cap* 码（旧契约逐字节）
+  const r = runCase({ waterLevelWindowTokens: 0,
+    userText: Array.from({ length: 40 }, (_, i) => '用户级硬性约束第' + i + '条：跨项目规则必须长期遵守。').join('\n'),
+    notesText: '', skillsCatalogText: '技能条目'.repeat(400) })
+  const codes3 = ((r.full && r.full.degradations) || []).map((d) => d.code)
+  ok(codes3.every((c) => String(c).indexOf('over-total-cap') < 0), 'A13-12h ★ 窗口未知不启用 total 硬门（旧路径不变）', JSON.stringify(codes3))
+}
+
 console.log('\n[A13] ' + pass + ' passed, ' + fail + ' failed')
 process.exit(fail ? 1 : 0)

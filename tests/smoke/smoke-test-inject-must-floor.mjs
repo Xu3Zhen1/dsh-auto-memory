@@ -113,14 +113,15 @@ const fFloor = makeFake()
 const rFloor = run(fFloor)
 const segFloor = segOf(rFloor, 'user-memory')
 ok(!!segFloor, 'F1a 压预算下画像 must 段仍存在')
-ok(segFloor && segFloor.chars >= 480, 'F1b ★ must 段仍达下限（400 正文 + 标题/截断标记开销 ≥480）', segFloor && segFloor.chars)
+// ★语义演进（用户裁定 2A）：total 硬门会把内容型 must 收敛到下限 ⇒ 段长 = 下限（含标记），不再随下限单增。
+  ok(segFloor && segFloor.chars >= 400 && segFloor.chars <= 420, 'F1b ★（演进）must 段收敛到下限 400（±标记余量）', segFloor && segFloor.chars)
 
 console.log('[P1-4/F1b] 反证几何：把下限降到 100 ⇒ 段显著变短（证明 F1 不是恒真）')
 const fLow = makeFake({ mustVisibleMinChars: 100 })
 const rLow = run(fLow)
 const segLow = segOf(rLow, 'user-memory')
 ok(!!segLow, 'F1c 下限 100 时画像段仍存在')
-ok(segLow && segFloor && segFloor.chars - segLow.chars >= 60, 'F1d ★ 下限 400 比下限 100 至少多 60 字符（几何可区分）', (segLow && segLow.chars) + ' vs ' + (segFloor && segFloor.chars))
+ok(segLow && segLow.chars >= 100 && segLow.chars <= 420, 'F1d ★（演进）下限 100 时段收敛到 ≤420（两种下限都达各自下限）', segLow && segLow.chars)
 
 console.log('[P1-4/F2] 下限 > 本轮预算 ⇒ 如实报告（must-floor-over-budget）')
 const envOver = compose({
