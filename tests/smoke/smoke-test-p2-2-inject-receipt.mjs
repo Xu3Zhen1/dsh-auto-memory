@@ -130,6 +130,9 @@ ok(SRC.indexOf('skipped(配置关闭)') >= 0, 'R5b skipped(reason) 文案在源�
 const keysBlock = SRC.slice(SRC.indexOf('export const PROMPT_SECTION_KEYS_PRE_V1'), SRC.indexOf('])', SRC.indexOf('export const PROMPT_SECTION_KEYS_PRE_V1')))
 ok(keysBlock.indexOf('inject-receipt') < 0, 'R5c 回执**不进** PROMPT_SECTION_KEYS（可观测性不该被关掉）')
 ok(SRC.indexOf('sectionsOff') >= 0, 'R5d 复用既有 sectionsOff（配置关闭账）作为 skipped 来源')
+// ★2026-12-08 补（live 回执暴露）：任何段都不得用非法 bucket —— envelope 只认 3 个值，
+//   否则每轮产出「[降级] 第 N 段分项名非法」噪声（全局简报曾用 'external'，已修）。
+ok(SRC.indexOf("bucket: 'external'") < 0, 'R5e 源码里不得再出现非法 bucket external（否则每轮一条降级噪声）')
 
 console.log('\n[P2-2] ' + pass + ' passed, ' + fail + ' failed')
 process.exit(fail === 0 ? 0 : 1)
