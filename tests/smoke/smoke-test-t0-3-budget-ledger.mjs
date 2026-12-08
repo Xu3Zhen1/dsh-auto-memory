@@ -281,12 +281,15 @@ console.log('[T0-3-11] 接线守卫：index.js 的限额是推导的、优先级
   ok(/priority: sg\.priority/.test(code), '段落优先级透传给账本')
   ok(/const injectedDegradations = envelope\.degradations\.filter\(\(x\) => x\.inject !== false\)/.test(code),
     '注入文本只带内容类降级（诊断类留 meta）')
-  // 分派：最该保的两段必须是 must，日志必须是 low
-  ok(/'user-memory'[\s\S]{0,120}'must'\)/.test(code), '★user-memory 标为 must（用户级跨项目规则）')
+  // 分派：最该保的两段必须是 must，日志必须是 low。
+  // ★P2-1（2026-12-07）签名演进：part() 新增第 7 参 `hint`（截断标记的精确取全文句柄）⇒
+  //   priority 实参后可能紧跟 `, '<签名>'`，故断言从「'must') 结尾」放宽为「'must' 后允许跟 hint 再收尾」。
+  //   判据语义不变：仍要求该段被标 must（只是不再要求右括号紧邻 must）。
+  ok(/'user-memory'[\s\S]{0,120}'must'(?:\s*,\s*'[^']*')?\)/.test(code), '★user-memory 标为 must（用户级跨项目规则）')
   // ★2026-11-10 修：断言窗口 160 字符过窄 —— 实参含 stripSensitiveSections(sanitizeForInjection(...)) 嵌套，
   //   从 'project-notes' 到 'must' 实测距离 186 ⇒ 窗口放宽到 260（判据语义不变：仍要求该段标 must）。
-  ok(/'project-notes'[\s\S]{0,260}'must'\)/.test(code), '★project-notes 标为 must')
-  ok(/'recent-logs'[\s\S]{0,120}'low'\)/.test(code), 'recent-logs 标为 low（先丢）')
+  ok(/'project-notes'[\s\S]{0,260}'must'(?:\s*,\s*'[^']*')?\)/.test(code), '★project-notes 标为 must')
+  ok(/'recent-logs'[\s\S]{0,120}'low'(?:\s*,\s*'[^']*')?\)/.test(code), 'recent-logs 标为 low（先丢）')
   ok(/'frame-head'[\s\S]{0,80}'must'\)/.test(code) && /'frame-tail'[\s\S]{0,80}'must'\)/.test(code),
     '块首/块尾框架行标为 must（不可丢）')
 }
