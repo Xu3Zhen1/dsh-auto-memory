@@ -112,8 +112,12 @@ ok(HSRC.includes("t === 'request/header'") && HSRC.includes("t === 'request/cont
   'G8 host reads request/header first, request/context only as fallback (source guard)')
 ok(HSRC.includes('data.header.config') || HSRC.includes('ev.data && ev.data.header && ev.data.header.config'),
   'G8 host reads data.header.config (source guard)')
-ok(HSRC.includes('msgs.slice(-20)') && HSRC.includes('m.text.slice(0, 700)'),
+// ★2026-12-10 判据随实现演进（P4-1）：第 2 层在截断前多了一步「循环复读折叠」，
+//   逐条文本变量从 `m.text` 改名为 `tText`（先折叠再 slice）⇒ 旧断言钉死了变量名而假红。
+//   语义不变：仍然是「最近 20 条 × 单条 700 字」。此处放宽为不绑定变量名，并额外要求折叠接线在场。
+ok(HSRC.includes('msgs.slice(-20)') && /t?Text\.slice\(0, 700\)|m\.text\.slice\(0, 700\)/.test(HSRC),
   'G8 第2层加量:最近 20 条 × 700 字(改进④)')
+ok(HSRC.includes('collapseRepetitionPre(tText)'), 'G8 第2层折叠循环复读(P4-1 接线)')
 
 // —— G9(修A):workspaceId 归属解析 ——
 const WSS = [
