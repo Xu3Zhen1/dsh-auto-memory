@@ -101,6 +101,40 @@ console.log('[I] DSH 0.2.2-rc.5 真形状（providers Map + getProvider，无 li
 }
 
 console.log('')
+console.log('[J] /debug 的 providers 字段与派发门同源（rc.5 上不再恒空）')
+{
+  // ★2026-12-12：该字段旧写法 `subagents.list()` 在 rc.5 恒 []，把「字段失真」伪装成「团队协作被禁用」。
+  ok(IX.includes('const _pr = probeSubagentCapPre(this._subagents') || IX.includes('const _pr = probeSubagentCapPre(this._subagents, '), 'J1 providers 取数改走 probeSubagentCapPre（与派发门同一真源）')
+  ok(!IX.includes('providers = this._subagents && this._subagents.list ? this._subagents.list() : []'), 'J2 旧写法已移除（不留双源）')
+  // 真执行：从源码切出 probe 函数 + providers 赋值块，喂 rc.5 形状假宿主
+  const iFn = IX.indexOf('function probeSubagentCapPre(')
+  let d = 0, endFn = -1
+  for (let i = iFn + 'function probeSubagentCapPre('.length - 1; i < IX.length; i++) {
+    if (IX[i] === '{') d++
+    else if (IX[i] === '}') { d--; if (d === 0) { endFn = i; break } }
+  }
+  const fnSrc = IX.slice(iFn, endFn + 1)
+  const iBlock = IX.indexOf('      if (typeof probeSubagentCapPre === \'function\') {')
+  const iBlockEnd = IX.indexOf('    } catch (e) {}', iBlock)
+  const blockSrc = iBlock >= 0 ? IX.slice(iBlock, iBlockEnd) : ''
+  ok(iFn > 0 && blockSrc.length > 0, 'J3 能从源码切出「probe 函数 + providers 赋值块」（i=' + iFn + '）')
+  const rc5 = {
+    providers: new Map([['spawn', {}], ['fork', {}]]),
+    getProvider (n) { return this.providers.get(n) },
+  }
+  const legacy = { list: () => ['spawn'] }
+  const runBlock = (host) => {
+    const code = fnSrc + '\nlet providers = []\n' + blockSrc.replace(/^\s+/gm, '') + '\nreturn providers'
+    const fn = new Function('self', 'let self_ = self; const this_ = { _subagents: self };' + code.replace(/this\._subagents/g, 'self'))
+    return fn(host)
+  }
+  const got = runBlock(rc5)
+  ok(JSON.stringify(got) === JSON.stringify(['spawn', 'fork']), '★J4 rc.5 真形状 ⇒ providers=[' + "'spawn','fork'" + ']（不再恒空）', JSON.stringify(got))
+  const gotLegacy = runBlock(legacy)
+  ok(JSON.stringify(gotLegacy) === JSON.stringify(['spawn']), 'J5 旧宿主（有 list、无 getProvider）⇒ 走 list() 兜底', JSON.stringify(gotLegacy))
+}
+
+console.log('')
 console.log('[H] 变异负控')
 {
   const loadMutant = async (file, pairs, label) => {
