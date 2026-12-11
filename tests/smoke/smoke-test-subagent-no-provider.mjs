@@ -61,7 +61,7 @@ console.log('[E/F] 旧接口兼容 与 无接口边界')
 console.log('')
 console.log('[G] 接线锁：guard 必须在 startActivation 之前，且早退 + 释放 inflight + 可读原因')
 {
-  const iCap = IX.indexOf('const _saCap = resolveSubagentDispatchPre(')
+  const iCap = IX.indexOf('const _saCap = resolveSubagentDispatchPre(_capInput)')
   const iGuard = IX.indexOf('if (!_saCap.canDispatch) {')
   const iStart = IX.indexOf('run = await callSubagentStartPre(subagents, providerName, {')
   ok(iCap > 0, 'G index.js 调用了 resolveSubagentDispatchPre（i=' + iCap + '）')
@@ -86,6 +86,21 @@ console.log('[G] 接线锁：guard 必须在 startActivation 之前，且早退 
 }
 
 console.log('')
+console.log('[I] DSH 0.2.2-rc.5 真形状（providers Map + getProvider，无 list）')
+{
+  // ★2026-12-12 实测：rc.5 的 subagents 服务没有 list()，实现清单在 providers Map 上。
+  //   旧实现只认 list() ⇒ 恒判 no-provider-list ⇒ 九个后台子代理任务全部降级（而派发其实可用）。
+  const i1 = cap.resolveSubagentDispatchPre({ hasStartActivation: true, hasGetProvider: true, preferredRegistered: true })
+  ok(i1.canDispatch === true && i1.providerName === 'spawn' && i1.reason === 'ok', '★I1 getProvider(spawn) 命中 ⇒ 可派发（rc.5 正路）', JSON.stringify(i1))
+  const i2 = cap.resolveSubagentDispatchPre({ hasStartActivation: true, hasGetProvider: true, preferredRegistered: false, providerNames: ['fork'] })
+  ok(i2.canDispatch === true && i2.providerName === 'fork', 'I2 preferred 缺失但有实现清单 ⇒ 取清单首个', JSON.stringify(i2))
+  const i3 = cap.resolveSubagentDispatchPre({ hasStartActivation: true, hasGetProvider: true, preferredRegistered: false })
+  ok(i3.canDispatch === false && i3.reason === 'no-provider', '★I3 反向负控：getProvider 探到空且无清单 ⇒ fail-closed（不误放）', JSON.stringify(i3))
+  const i4 = cap.resolveSubagentDispatchPre({ hasStartActivation: true, hasGetProvider: true, preferredRegistered: false, providerNames: ['spawn', 'fork'] })
+  ok(i4.canDispatch === true && i4.providerName === 'spawn', 'I4 有清单时优先 preferred=spawn', JSON.stringify(i4))
+}
+
+console.log('')
 console.log('[H] 变异负控')
 {
   const loadMutant = async (file, pairs, label) => {
@@ -105,9 +120,11 @@ console.log('[H] 变异负控')
   }
 
   // H1：空清单分支改成「可派发」⇒ A 判据必红
+  // ★2026-12-12：锚点随实现更新（旧实现按 registered.length 判定；新实现按 inventory/appendix 判定）。
+  // ★2026-12-12：锚点改成「清单合成处」——它是空清单判定链的唯一上游，且全文件唯一。
   const H1 = [
-    '    if (registered.length === 0) return { canDispatch: false, providerName: ' + EMPTY + ', reason: SUBAGENT_DISPATCH_REASONS.NO_PROVIDER, registered }',
-    "    if (registered.length === 0) return { canDispatch: true, providerName: 'spawn', reason: SUBAGENT_DISPATCH_REASONS.OK, registered }",
+    '  const inventory = providerNames.length ? providerNames : registered',
+    "  const inventory = ['spawn']",
   ]
   const h1 = await loadMutant(MOD, [H1], 'cap')
   const r1 = h1.mod.resolveSubagentDispatchPre({ registered: [], hasList: true, hasStartActivation: true })
