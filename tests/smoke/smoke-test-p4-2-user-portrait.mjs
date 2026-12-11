@@ -126,6 +126,44 @@ ok(SRC.indexOf('excludeIfInRules: portraitRules') >= 0, 'U7f 接线把规约层�
 ok(SRC.indexOf('userPortraitMeta') >= 0, 'U7g 画像账挂 state（counts/dropped/truncated/excludedByRules 可观测）')
 
 
+console.log('[P4-2/W] 写入路径（P4-2b）：用户表态 → 事件库 → 画像')
+{
+  const { mkdtempSync, rmSync } = await import('node:fs')
+  const { tmpdir } = await import('node:os')
+  const ES = await import(asUrl(path.join(ROOT, 'lib', 'event-store.js')))
+  const dir = mkdtempSync(path.join(tmpdir(), 'dam-p42-w-'))
+  const storePath = path.join(dir, 'event-store.json')
+  try {
+    const created = await ES.eventStorePre.create(storePath, { name: '写入路径自证事件', summary: 'P4-2b' })
+    const evId = created && created.event && created.event.id ? created.event.id : (created && created.id)
+    ok(!!evId, 'W0 事件创建成功（真 store）', String(evId))
+    await ES.eventStorePre.append(storePath, evId, { userPercept: { kind: 'preference', stage: 'accepted', text: '用户偏好中文回复' } })
+    let d2ok = true, d2err = ''
+    try { await ES.eventStorePre.append(storePath, evId, { userPercept: { kind: 'authorResponse', text: '这个方案我不同意' } }) }
+    catch (e) { d2ok = false; d2err = String((e && e.message) || e) }
+    ok(d2ok, 'W1 ★缺 stage 的 authorResponse 能落盘（store 侧缺省 mentioned，不是硬拒）', d2err)
+    // ★与 refresh() 完全同一读法（withPercept:true）—— 本轮实测：默认投影里没有 userPercept，
+    //   用默认参数测「写→读→画像」会假绿（画像恒空但测试照样过）。
+    const st = await ES.eventStorePre.list(storePath, { all: true, withPercept: true })
+    const evs = Array.isArray(st && st.events) ? st.events : []
+    const one = evs.find((e) => e.id === evId)
+    const percepts = (one && Array.isArray(one.userPercept)) ? one.userPercept : []
+    ok(percepts.length >= 2, 'W2 list(withPercept:true) 能读回 userPercept（写→读链路通）', String(percepts.length))
+    ok(percepts.some((p) => p && p.stage === 'mentioned'), 'W2b 缺 stage 的被归一为 mentioned（可观测，不是静默丢）', JSON.stringify(percepts.map((p) => p && p.stage)))
+    const plain = await ES.eventStorePre.list(storePath, { all: true })
+    const plainOne = (plain && plain.events || []).find((e) => e.id === evId)
+    ok(!plainOne || plainOne.userPercept === undefined, 'W2c ★对照：默认投影确实**不含** userPercept（证明 withPercept 开关承重，不是可省）')
+    const portrait = buildUserPortraitPre(evs)
+    ok(portrait.text.includes('用户偏好中文回复'), 'W3 ★★端到端：写进去的 accepted 观察**出现在画像段**')
+    ok(portrait.text.includes('这个方案我不同意'), 'W4 ★★端到端：缺 stage 的 authorResponse 也进画像（两端口径一致）')
+  } finally { try { rmSync(dir, { recursive: true, force: true }) } catch (_) {} }
+  ok(SRC.indexOf('userPercept: { type:') >= 0, 'W5 memory_event 工具 schema 暴露 userPercept')
+  ok(/if \(a\.userPercept != null\)/.test(SRC), 'W6 eventOp 读取入参 userPercept')
+  ok(SRC.indexOf('userPercept: percept') >= 0, 'W7 ★透传给 eventStorePre.append（少了它 schema 等于摆设）')
+  ok(SRC.indexOf('userPercept 必须是') >= 0, 'W8 数组入参有明确报错（不静默）')
+  ok(SRC.indexOf('{ all: true, withPercept: true }') >= 0, 'W9 ★refresh 读事件库时带 withPercept:true（少了它：库里有关观察、画像恒为空）')
+}
+
 console.log('[P4-2/U8] ★真执行注入（沙箱跑 renderMemoryDynamic，防「源码有、注入无」的假绿）')
 {
   const DYN = (() => {
