@@ -62,5 +62,9 @@ ok(SRC.indexOf('markerCollapsed') >= 0, 'L4c 第2层计数变量存在')
   ok(slim.body.indexOf('大段推理文字大段推理文字') < 0, 'L4e ★真实 slim 路径：推理正文没有进接续材料')
 }
 
+console.log('[X] DSH 0.3.0 路由鉴权兼容（webserver 路由 auth 缺省 required ⇒ 一律 401）')
+ok(SRC.indexOf("auth: 'anonymous'") >= 0, 'X1 路由注册显式声明 auth anonymous（不给默认 required 拦死）')
+ok(/route && route\.auth === undefined/.test(SRC), 'X2 只对未声明的路由补齐（已有策略不被覆盖）')
+ok(/ctx\.webServer\.register\(withAuth\)/.test(SRC), 'X3 注册处使用补齐后的路由对象（不是原对象）')
 console.log('\n[leak-guard] ' + pass + ' passed, ' + fail + ' failed')
 process.exit(fail === 0 ? 0 : 1)
