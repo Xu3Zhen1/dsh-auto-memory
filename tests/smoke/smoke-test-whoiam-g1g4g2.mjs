@@ -104,13 +104,22 @@ console.log('[C] ★真执行：在沙箱里对真实工作区跑 readGitHeadPre
     projectTag: 'g-amup',
     cwd: 'G:\\AMup\\dsh-auto-memory\\lib',
   })
-  ok(wa.stale && wa.stale.cardHead === 'bbd793ef', 'C2 ★真读 whoiam.md 抽到卡片坐标 bbd793ef', JSON.stringify(wa.stale && wa.stale.cardHead))
+  ok(wa.stale && /^[0-9a-f]{7,16}$/.test(wa.stale.cardHead), 'C2 ★真读 whoiam.md 抽到卡片坐标（形态合法，不钉死具体值：坐标会随提交更新）', JSON.stringify(wa.stale && wa.stale.cardHead))
   ok(!!wa.stale.repoHead && wa.stale.repoHead.length >= 7, 'C3 ★真读 git HEAD（不 spawn）', String(wa.stale.repoHead))
-  ok(wa.stale.stale === true && /可能过期/.test(wa.stale.text), 'C4 ★实测判为过期（卡片 ≠ 当前 HEAD）', wa.stale.text.slice(0, 80))
+  // C4 判据从「钉死为过期」改为**不变量**：判定结果必须等于「卡片坐标是否等于当前 HEAD」。
+//   为什么改：卡片坐标是**会随每次提交更新的真实数据**（2026-12-14 用户批准把 bbd793ef 更新为 a88e961b），
+//   钉死 stale===true 会让「把卡坐标更新正确」这个正确动作把套件打红。
+//   ★一致时必须**零字节**（这是本项目的零字节纪律：没有异常就不要产出提醒文本），
+//   所以「一致 ⇒ text === ''」是断言，不是缺陷。
+//   ★判等口径是**前缀比较**（git 惯例：卡片写 8 位、repoHead 是 40 位 ⇒ 前缀相等即一致），
+//   不是「字符串全等」——写成全等会把「坐标正确」误判为过期（本套件 2026-12-14 正是踩了这个）。
+//   一致时必须**零字节**（零字节纪律：无异常不产出提醒文本）。
+const _headEq = wa.stale.repoHead.startsWith(wa.stale.cardHead) || wa.stale.cardHead.startsWith(wa.stale.repoHead)
+ok(wa.stale.stale === !_headEq && (wa.stale.stale ? /可能过期/.test(wa.stale.text) : wa.stale.text === ''), 'C4 ★不变量：stale === !前缀相等；stale 时文案含「可能过期」，一致时零字节', JSON.stringify({ cardHead: wa.stale.cardHead, repoHead: wa.stale.repoHead.slice(0, 12), stale: wa.stale.stale, text: wa.stale.text.slice(0, 40) }))
   ok(Array.isArray(wa.copies.orphans) && wa.copies.orphans.includes('parsing'), 'C5 ★副本差集来自真实 handoff/projects（给了 2 个节点 ⇒ parsing 成孤儿副本）', JSON.stringify(wa.copies))
   ok(/dsh-auto-memory/.test(wa.cwdHint), 'C6 ★cwd 提示命中真实子项目目录', wa.cwdHint.slice(0, 60))
   const lines = renderWhoiamAuditLinesPre({ stale: wa.stale, copies: wa.copies, cwdHint: wa.cwdHint })
-  ok(lines.some((l) => /可能过期/.test(l)) && lines.some((l) => /孤儿副本/.test(l)), 'C7 渲染行含过期 + 孤儿副本', lines.join(' | ').slice(0, 120))
+  ok(lines.some((l) => (wa.stale.stale ? /可能过期/ : /一致/).test(l)) && lines.some((l) => /孤儿副本/.test(l)), 'C7 渲染行含坐标判定（随 C4 状态切换）+ 孤儿副本', lines.join(' | ').slice(0, 120))
 }
 
 console.log('[D] 变异自证')
